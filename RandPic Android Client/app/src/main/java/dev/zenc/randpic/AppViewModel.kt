@@ -8,10 +8,14 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.zenc.randpic.data.AppSettings
+import dev.zenc.randpic.data.Media
 import dev.zenc.randpic.data.Playlist
+import dev.zenc.randpic.data.ViewerPrefs
 import dev.zenc.randpic.network.ImgServeClient
 import dev.zenc.randpic.network.buildImageLoader
+import dev.zenc.randpic.network.clearImageCache
 import dev.zenc.randpic.session.SlideshowSession
+import dev.zenc.randpic.video.VideoCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -76,6 +80,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onBackgrounded() {
         backgroundedAt = SystemClock.elapsedRealtime()
+        slideshow?.video?.onBackgrounded()
     }
 
     /** Re-locks the app if it was in the background for longer than [LOCK_AFTER_MS]. */
@@ -86,11 +91,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             closeSlideshow()
             screen = Screen.Login
         }
+        slideshow?.video?.onForegrounded()
     }
 
     fun resetEverything() {
         closeSlideshow()
         settings.clearAll()
+        clearDownloads()
         playlists = emptyList()
         serverUrl = ""
         serverConfigured = false
@@ -106,11 +113,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- settings ----------------------------------------------------------------------
 
-    fun saveSettings(url: String, secret: String, dark: Boolean, prefetchAhead: Int) {
+    fun saveSettings(url: String, secret: String, dark: Boolean, prefetchAhead: Int, viewer: ViewerPrefs) {
         settings.serverUrl = url
         settings.setSecret(secret)
         settings.darkTheme = dark
         settings.prefetchAhead = prefetchAhead
+        settings.viewer = viewer
         serverUrl = settings.serverUrl
         serverConfigured = settings.isServerConfigured
         darkTheme = dark
@@ -119,6 +127,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun currentSecret(): String = settings.getSecret()
     fun currentPrefetch(): Int = settings.prefetchAhead
+    fun currentViewer(): ViewerPrefs = settings.viewer
+
+    /** Deletes all images and videos downloaded to this phone. They are fetched again when needed. */
+    fun clearDownloads(onDone: () -> Unit = {}) {
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching { clearImageCache(app) }
+                runCatching { VideoCache.clear(app) }
+            }
+            onDone()
+        }
+    }
 
     fun newClient(): ImgServeClient? =
         if (settings.isServerConfigured) ImgServeClient(settings.serverUrl, settings.getSecret()) else null
@@ -158,6 +179,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             imageLoader = buildImageLoader(app, client),
             appContext = app,
             prefetchAhead = settings.prefetchAhead,
+            prefs = settings.viewer,
             resume = resume,
             appScope = viewModelScope,
             onSessionChanged = { sid -> rememberSession(playlist.id, sid) }
@@ -168,6 +190,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun exitSlideshow() {
         closeSlideshow()
         screen = Screen.Home
+    }
+
+    /** Turning the volume up means wanting to hear something, so it also unmutes the current video. */
+    fun onVolumeUp() {
+        val session = slideshow ?: return
+        if (session.current?.media == Media.VIDEO && session.video.muted) session.video.mute(false)
     }
 
     private fun closeSlideshow() {

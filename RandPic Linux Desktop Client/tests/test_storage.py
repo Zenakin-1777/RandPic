@@ -24,8 +24,9 @@ def test_config_round_trip(tmp_path):
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
     # The playlist format is the one the client specification gives in section 8.
     saved = json.loads(path.read_text())["playlists"][0]
-    assert saved["sources"] == [{"scope": "A", "startPage": 3, "pageCount": 2},
-                                {"scope": "B", "startPage": 0}]  # fmt: skip
+    assert saved["sources"] == [
+        {"scope": "A", "media": "image", "startPage": 3, "pageCount": 2},
+        {"scope": "B", "media": "image", "startPage": 0}]  # fmt: skip
     assert saved["sessionId"] == "ab"
 
 

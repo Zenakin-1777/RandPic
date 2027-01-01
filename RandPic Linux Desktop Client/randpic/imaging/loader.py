@@ -16,14 +16,16 @@ from dataclasses import dataclass
 from PyQt6.QtCore import QObject, pyqtSignal
 from PyQt6.QtGui import QImage
 
-from randpic.core.client import MAX_CONNECTIONS, ImgServeClient
+from randpic.core.client import ImgServeClient
 from randpic.core.disk_cache import DiskCache
 from randpic.core.tasks import Dispatch, Job, Priority, WorkerPool
 from randpic.imaging.decoder import DecodedImage, DecodeSpec, UndecodableImage, decode, halved
 
 log = logging.getLogger(__name__)
 
-# Leaves connections free for the image on screen and for API calls.
+# The client allows 16 connections. This leaves some for API calls and videos, and the limit on
+# prefetching always leaves some for the image on screen.
+_DOWNLOADS = 10
 _PREFETCH_DOWNLOADS = 6
 _MB = 1024 * 1024
 
@@ -61,7 +63,7 @@ class ImageLoader(QObject):
         self._visible: set[str] = set()
         self._undecodable: set[str] = set()  # not worth preparing again
         self._extra: set[Job] = set()
-        self._downloads = WorkerPool("download", MAX_CONNECTIONS - 2, dispatch, _PREFETCH_DOWNLOADS)
+        self._downloads = WorkerPool("download", _DOWNLOADS, dispatch, _PREFETCH_DOWNLOADS)
         decoders = min(4, max(2, (os.cpu_count() or 2) // 2))
         self._decoders = WorkerPool("decode", decoders, dispatch, decoders - 1)
 

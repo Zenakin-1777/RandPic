@@ -1,10 +1,12 @@
 package dev.zenc.randpic
 
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,7 +16,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
-import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.zenc.randpic.ui.screens.HomeScreen
 import dev.zenc.randpic.ui.screens.LoginScreen
 import dev.zenc.randpic.ui.screens.PlaylistEditorScreen
@@ -24,17 +25,23 @@ import dev.zenc.randpic.ui.screens.SlideshowScreen
 import dev.zenc.randpic.ui.theme.RandPicTheme
 
 class MainActivity : ComponentActivity() {
+    private val vm: AppViewModel by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            val vm: AppViewModel = viewModel()
             RandPicTheme(darkTheme = vm.darkTheme) {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     AppRoot(vm)
                 }
             }
         }
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) vm.onVolumeUp()
+        return super.onKeyDown(keyCode, event)
     }
 }
 
@@ -45,7 +52,6 @@ private fun AppRoot(vm: AppViewModel) {
 
     val screen = vm.screen
     BackHandler(enabled = screen is Screen.Settings || screen is Screen.Editor) { vm.goHome() }
-    BackHandler(enabled = screen is Screen.Slideshow) { vm.exitSlideshow() }
 
     Crossfade(targetState = screen, animationSpec = tween(180), label = "screen") { target ->
         when (target) {
@@ -66,6 +72,8 @@ private fun AppRoot(vm: AppViewModel) {
                 initialSecret = vm.currentSecret(),
                 initialDark = vm.darkTheme,
                 initialPrefetch = vm.currentPrefetch(),
+                initialViewer = vm.currentViewer(),
+                onClearDownloads = vm::clearDownloads,
                 onSave = vm::saveSettings,
                 onBack = vm::goHome
             )

@@ -173,7 +173,7 @@ class HomePage(QWidget):
         if not config.playlists:
             self._show_empty(
                 "No playlists yet",
-                "A playlist is one or more folders from your server, shuffled together.",
+                "A playlist is images and videos from folders on your server, shuffled together.",
                 "Create a playlist",
                 lambda: self.edit.emit(""),
             )
@@ -219,7 +219,7 @@ class HomePage(QWidget):
         if playlist and confirm(
             self,
             f"Delete “{playlist.name}”?",
-            "The images stay on your server.",
+            "The files stay on your server.",
             "Delete",
         ):
             self._services.store.delete_playlist(playlist_id)

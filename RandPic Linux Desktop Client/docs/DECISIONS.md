@@ -49,3 +49,37 @@ the image. This matches the phone, where bars come in from the edge.
 ## ADR-9: Favourites are left out
 **Why:** ids are only valid until the next rescan, so favourites need server support to last. Saving
 the original file covers the need meanwhile.
+
+## ADR-10: libmpv plays videos, through python-mpv
+**Context:** any format the server may hold, 4K, seeking, side by side, overlays on top of the picture.
+**Decision:** libmpv from Mint's repositories, drawn by its render API into a Qt OpenGL widget.
+**Rejected:** Qt Multimedia (in Qt 6.4 it depends on whichever GStreamer plugins are installed, and
+can't read from our own signed client with seeking), starting an external player (the wish was to stay in
+the app), embedding mpv's own window (controls could not lie on top of it, and it needs X11).
+**Consequences:** two more packages (`python3-mpv`, `libmpv2`) and OpenGL. The rest of the app doesn't
+touch either unless a playlist has videos.
+
+## ADR-11: libmpv reads through our client, not over HTTP by itself
+**Context:** every request needs a fresh signature, also each jump within a video.
+**Decision:** register a stream protocol and answer its reads from signed range requests.
+**Rejected:** a small local web server that signs and forwards (another port that other programs on
+this computer could use), addresses with a token in them (would weaken the server's rules).
+**Also:** python-mpv's own version of this copies byte by byte in Python; ours copies blocks.
+
+## ADR-12: Videos aren't cached on disk
+**Why:** they are large, seldom watched twice, and streaming starts within a moment on a home network.
+libmpv keeps up to 128 MB ahead and 64 MB behind in memory; the first 4 MB of the next two videos are
+loaded ahead. It also leaves less behind on this computer.
+
+## ADR-13: Defaults that prevent accidents
+**Decision:** a click pauses a video rather than leaving it, sound starts off, `Space` pauses videos but
+goes on from images, `M` is the sound as in every player (the next monitor moved to `Shift+M`).
+**Why:** losing your place in a video, or sudden sound, costs more than an extra key press.
+
+## ADR-14: Folders as a tree that is built on demand
+**Context:** a library can have thousands of nested folders, and each row of the editor is a dozen widgets.
+**Decision:** what is ticked lives in `core/selection.py`, apart from the rows. Rows are made when a folder is
+opened, 100 at a time, and searching goes through the data, not the rows.
+**Rejected:** `QTreeView` (page ranges with their own controls inside rows would need custom editors and painting).
+**Also:** a whole folder covers the ones inside it, so those aren't sent to the server. What was ticked inside is
+remembered and comes back if the outer folder is unticked.

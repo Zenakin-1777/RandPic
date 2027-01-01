@@ -10,7 +10,12 @@ CHOICES: dict[str, tuple[str, ...]] = {
     "scale_mode": ("fit", "fill", "actual"),
     "backdrop": ("black", "blur"),
     "crossfade": ("off", "auto", "always"),
-    "wheel": ("navigate", "zoom"),
+    "click": ("navigate", "none"),
+    "wheel": ("navigate", "zoom", "none"),
+    "video_click": ("pause", "navigate", "none"),
+    "video_wheel": ("same", "volume", "seek"),
+    "video_end": ("loop", "next", "stop"),
+    "video_autoplay": ("end", "interval"),
 }
 
 RANGES: dict[str, tuple[int, int]] = {
@@ -19,6 +24,9 @@ RANGES: dict[str, tuple[int, int]] = {
     "interval_seconds": (1, 600),
     "disk_cache_mb": (0, 100_000),
     "auto_lock_minutes": (0, 60),
+    "video_volume": (0, 100),
+    "video_skip_seconds": (1, 120),
+    "video_prefetch": (0, 5),
 }
 
 
@@ -35,8 +43,24 @@ class Settings:
     backdrop: str = "black"
     crossfade: str = "auto"
     interval_seconds: int = 6
-    wheel: str = "navigate"
+
+    # The defaults lean towards preventing accidents: a click pauses a video instead of leaving it,
+    # and videos start without sound.
+    click: str = "navigate"
     click_left_goes_back: bool = True
+    wheel: str = "navigate"
+    video_click: str = "pause"
+    video_wheel: str = "same"  # as on images
+    esc_twice: bool = False
+
+    video_start: bool = True
+    video_muted: bool = True
+    video_volume: int = 80
+    video_end: str = "loop"
+    video_autoplay: str = "end"
+    video_skip_seconds: int = 10
+    video_prefetch: int = 2
+    video_hardware: bool = True
 
     start_fullscreen: bool = True
     monitor: str = ""  # connector name such as "DP-1"; empty means the window's own monitor

@@ -1,3 +1,21 @@
+randpic (1.2.0) noble; urgency=medium
+
+  * Folders inside other folders can be chosen and searched for.
+    Needs imgserve 1.3.
+  * The playlist editor says why there are no videos to choose.
+  * The folder shown for a file is the one it is in.
+
+ -- Robert <randpic@localhost>  Sun, 27 Dec 2026 20:30:00 -0800
+
+randpic (1.1.0) noble; urgency=medium
+
+  * Videos: played in the app, chosen per folder in the playlist editor. Needs imgserve 1.2.
+  * Settings that prevent accidental clicks and keys, and Ctrl+K to ignore both for a while.
+  * M now switches the sound; moving to the next monitor is Shift+M.
+  * Shorter right-click menu; the auto-play button has its own icon.
+
+ -- Robert <randpic@localhost>  Tue, 22 Dec 2026 15:00:00 -0800
+
 randpic (1.0.0) noble; urgency=medium
 
   * First release: the RandPic Android app, rebuilt for the Linux desktop.

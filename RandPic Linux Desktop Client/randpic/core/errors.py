@@ -67,7 +67,9 @@ _ADVICE = {
     "Edit the playlist to remove it.",
     "page_out_of_range": "A folder in this playlist has fewer pages than before. "
     "Edit the playlist to choose a new start page.",
-    "empty_scope": "A folder in this playlist has no images. Edit the playlist to remove it.",
+    "empty_scope": "A folder in this playlist no longer has the chosen images or videos. "
+    "Edit the playlist to remove it.",
+    "videos_unsupported": "This playlist has videos, which need imgserve 1.2 on the server.",
     "scan_in_progress": "The server is already scanning the library.",
 }
 

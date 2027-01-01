@@ -45,7 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.zenc.randpic.data.Playlist
-import dev.zenc.randpic.data.PlaylistSource
+import dev.zenc.randpic.data.describeSources
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -113,7 +113,7 @@ fun HomeScreen(
         AlertDialog(
             onDismissRequest = { toDelete = null },
             title = { Text("Delete playlist?") },
-            text = { Text("\"${playlist.name}\" will be removed from this phone. Your images are not affected.") },
+            text = { Text("\"${playlist.name}\" will be removed from this phone. Your images and videos are not affected.") },
             confirmButton = {
                 TextButton(onClick = { onDelete(playlist); toDelete = null }) {
                     Text("Delete", color = MaterialTheme.colorScheme.error)
@@ -194,15 +194,5 @@ private fun EmptyState(title: String, body: String, action: String, onAction: ()
         Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(20.dp))
         androidx.compose.material3.FilledTonalButton(onClick = onAction) { Text(action) }
-    }
-}
-
-private fun describeSources(sources: List<PlaylistSource>): String = sources.joinToString(" · ") { s ->
-    val count = s.pageCount
-    when {
-        s.startPage == 0 && count == null -> s.scope
-        count == null -> "${s.scope} (from page ${s.startPage + 1})"
-        count == 1 -> "${s.scope} (page ${s.startPage + 1})"
-        else -> "${s.scope} (pages ${s.startPage + 1}–${s.startPage + count})"
     }
 }

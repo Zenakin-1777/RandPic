@@ -1,6 +1,6 @@
 """The slideshow's brain: walks the server's shuffled list one position at a time.
 
-Implements section 5 of the client specification. It knows nothing about Qt or images; it is
+Implements section 5 of the client specification. It knows nothing about Qt, images or videos; it is
 driven from one thread and reports back through an ``EngineListener``.
 """
 
@@ -23,7 +23,7 @@ NOTICE_LIBRARY_UPDATED = "Library was updated, reshuffled"
 NOTICE_END = "End of playlist, reshuffled"
 NOTICE_RESHUFFLED = "Reshuffled"
 NOTICE_EXPIRED = "The saved order expired, reshuffled"
-NOTICE_FIRST = "This is the first image"
+NOTICE_FIRST = "This is the start of the playlist"
 
 
 class EngineListener(Protocol):
@@ -103,13 +103,13 @@ class SlideshowEngine:
         else:
             self._create_session(None)
 
-    def set_lookahead(self, images: int) -> None:
+    def set_lookahead(self, items: int) -> None:
         """Keep items known at least this far ahead of the current position."""
-        self._ahead = max(0, images)
+        self._ahead = max(0, items)
         self._load_windows()
 
     def next(self, step: int = 1) -> None:
-        """Go forward. Past the last image the playlist is reshuffled and starts again."""
+        """Go forward. Past the last item the playlist is reshuffled and starts again."""
         if not self.ready:
             return
         if self._position + step >= self.total:
@@ -134,7 +134,7 @@ class SlideshowEngine:
             self._create_session(NOTICE_RESHUFFLED)
 
     def library_updated(self, item: Item) -> None:
-        """An image answered 410 Gone. Ignored if its session was already replaced."""
+        """A file answered 410 Gone. Ignored if its session was already replaced."""
         if self.ready and self.item(item.pos) == item:
             self._create_session(NOTICE_LIBRARY_UPDATED)
 

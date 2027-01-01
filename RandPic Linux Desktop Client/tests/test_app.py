@@ -2,118 +2,18 @@
 
 from __future__ import annotations
 
-import time
-
-import pytest
-from conftest import SECRET
+from conftest import SECRET, Key, play, press, showing, sign_in, wait
 from PyQt6.QtCore import QPoint, QPointF, Qt, QTimer
 from PyQt6.QtGui import QWheelEvent
 from PyQt6.QtTest import QTest
-from PyQt6.QtWidgets import QApplication, QLineEdit, QPushButton
+from PyQt6.QtWidgets import QLineEdit, QPushButton
 
 from randpic.core import engine
-from randpic.core.models import Playlist, Source
-from randpic.services import Services
-from randpic.storage import app_lock, paths
-from randpic.storage.config_store import ConfigStore
-from randpic.storage.settings import Settings
-from randpic.ui import theme
+from randpic.core.models import Media, Source
+from randpic.storage import paths
 from randpic.ui.home_page import PlaylistRow
 from randpic.ui.lock_pages import LoginPage, SetPasswordPage
-from randpic.ui.main_window import MainWindow, PlayRequest
-
-Key = Qt.Key
-
-
-class MemorySecrets:
-    persistent = True
-
-    def __init__(self, secret=None):
-        self.secret = secret
-
-    def load(self):
-        return self.secret
-
-    def save(self, secret):
-        self.secret = secret
-        return True
-
-    def erase(self):
-        self.secret = None
-
-
-def wait(condition, timeout=8.0):
-    deadline = time.monotonic() + timeout
-    while not condition():
-        assert time.monotonic() < deadline, "timed out"
-        QTest.qWait(10)
-
-
-@pytest.fixture(scope="session")
-def qt():
-    app = QApplication.instance() or QApplication(["randpic"])
-    theme.apply(app, "dark")
-    return app
-
-
-@pytest.fixture
-def home(tmp_path, monkeypatch, server):
-    for name in ("CONFIG", "CACHE", "DATA"):
-        monkeypatch.setenv(f"XDG_{name}_HOME", str(tmp_path / name.lower()))
-    monkeypatch.setenv("SSL_CERT_FILE", str(server.certificate))
-    monkeypatch.setattr(app_lock, "ITERATIONS", 1000)
-    return tmp_path
-
-
-@pytest.fixture
-def launch(qt, home, server):
-    """Start the app, by default set up and unlocked with one playlist."""
-    windows = []
-
-    def start(*, fresh=False, unlock=True, **settings):
-        store = ConfigStore(paths.config_file())
-        secrets = MemorySecrets(None if fresh else SECRET)
-        if not fresh and store.config.lock is None:
-            defaults = {"server_address": server.address, "start_fullscreen": False}
-            store.update(
-                settings=Settings(**{**defaults, "save_folder": str(home / "out"), **settings}),
-                lock=app_lock.create("open", 1000),
-                playlists=(Playlist("Mix", (Source("Landscapes"), Source("Käse & co")), id="p1"),),
-            )
-        window = MainWindow(Services(store, secrets))
-        window.resize(1000, 700)
-        window.show()
-        windows.append(window)
-        if not fresh and unlock:
-            sign_in(window)
-        return window
-
-    yield start
-    for window in windows:
-        window.close()
-
-
-def sign_in(window, password="open", *, wait_for_home=True):
-    page = window._stack.currentWidget()
-    assert isinstance(page, LoginPage)
-    QTest.keyClicks(page._field, password)
-    QTest.keyClick(page._field, Key.Key_Return)
-    if password == "open" and wait_for_home:
-        wait(lambda: window._stack.currentWidget() is window._home and window._services.configured)
-
-
-def play(window):
-    window._play("p1", False)
-    wait(lambda: showing(window._slideshow))
-    return window._slideshow
-
-
-def showing(show):
-    return show._settled and all(show._settled) and show.canvas.cells[0].picture is not None
-
-
-def press(show, key, modifier=Qt.KeyboardModifier.NoModifier):
-    QTest.keyClick(show, key, modifier)
+from randpic.ui.main_window import PlayRequest
 
 
 def test_first_run(launch, server):
@@ -143,21 +43,24 @@ def test_first_run(launch, server):
     settings._secret.setText(SECRET)
     settings._save_connection()
     wait(lambda: "Connected" in settings._result.text())
-    assert settings._result.text() == "Connected. 2 folders, 280 images."
+    assert (
+        settings._result.text() == "Connected. 2 folders with 2 subfolders, 280 images, 0 videos."
+    )
     # The secret never touches the settings file.
     assert SECRET not in paths.config_file().read_text()
 
     window._go_home()
     window._edit("")
     editor = window._editor
-    wait(lambda: len(editor._folders) == 2)
+    wait(lambda: editor._folders)
     assert not editor._save.isEnabled()
     QTest.keyClicks(editor._name, "Holiday")
-    folder = next(f for f in editor._folders if f.scope.name == "Landscapes")
-    folder.check.click()
-    folder._start.setValue(2)
-    folder._to_end.setChecked(False)
-    assert folder.source == Source("Landscapes", 1, 1)
+    folder = next(f for f in editor._folders.rows() if f.scope.name == "Landscapes")
+    images = folder.choices[Media.IMAGE]
+    images.check.click()
+    images.start.setValue(2)
+    images.to_end.setChecked(False)
+    assert editor._selection.sources() == (Source("Landscapes", 1, 1),)
     assert editor._summary.text() == "1 folder, about 100 images"
     editor._save.click()
     assert window._services.store.config.playlists[0].name == "Holiday"
@@ -268,8 +171,7 @@ def test_rescan_during_a_show(launch, server):
 def test_missing_image_does_not_stop_the_show(launch, server):
     show = play(launch(prefetch=0))
     following = show._engine.item(1)
-    _, files = server.library.scopes[following.scope]
-    files[following.id].unlink()
+    server.library.files(following.scope)[following.id].unlink()
     press(show, Key.Key_Right)
     wait(lambda: "couldn't be loaded" in show.canvas.cells[0].message)
     press(show, Key.Key_Right)
@@ -371,7 +273,7 @@ def test_saving_the_original(launch, home, server):
     wait(lambda: "Saved to" in show._pill.text())
     saved = list((home / "out").iterdir())
     assert [path.name for path in saved] == [f"{item.file_stem}.png"]
-    assert saved[0].read_bytes() == server.library.scopes[item.scope][1][item.id].read_bytes()
+    assert saved[0].read_bytes() == server.library.files(item.scope)[item.id].read_bytes()
     press(show, Key.Key_S, Qt.KeyboardModifier.ControlModifier)
     wait(lambda: "Already saved" in show._pill.text())
     assert len(list((home / "out").iterdir())) == 1
@@ -380,8 +282,8 @@ def test_saving_the_original(launch, home, server):
 def test_zooming_in_loads_every_pixel(launch, server):
     from conftest import png
 
-    for _, files in server.library.scopes.values():
-        for path in files[:]:
+    for scope in server.library.scopes:
+        for path in server.library.files(scope):
             path.write_bytes(png(2000, 1200))
     show = play(launch())
     cell = show.canvas.cells[0]

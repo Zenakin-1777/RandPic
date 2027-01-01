@@ -13,9 +13,23 @@ ON_IMAGE = "#eceeef"
 _SHAPES = {
     "back": '<path d="M19 12H5M11 6l-6 6 6 6"/>',
     "next": '<path d="M9 5l7 7-7 7"/>',
+    "expand": '<path d="M9.5 7l5 5-5 5"/>',
+    "collapse": '<path d="M7 9.5l5 5 5-5"/>',
     "previous": '<path d="M15 5l-7 7 7 7"/>',
     "play": '<path d="M8 5l11 7-11 7z" fill="COLOR"/>',
     "pause": '<path d="M8 5v14M16 5v14" stroke-width="3"/>',
+    "autoplay": '<path d="M20 12a8 8 0 11-2.6-5.9M20 3.5V7.5h-4"/>'
+    '<path d="M10 8.8l5 3.2-5 3.2z" fill="COLOR"/>',
+    "skip_back": '<path d="M11 6l-6 6 6 6M18 6l-6 6 6 6"/>',
+    "skip_forward": '<path d="M13 6l6 6-6 6M6 6l6 6-6 6"/>',
+    "sound_on": '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" fill="COLOR"/>'
+    '<path d="M15.5 9.2a4 4 0 010 5.6M18 6.7a7.5 7.5 0 010 10.6"/>',
+    "sound_off": '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" fill="COLOR"/>'
+    '<path d="M15.5 9.5l5 5M20.5 9.5l-5 5"/>',
+    "repeat": '<path d="M17 3.5L20 6.5l-3 3M20 6.5H8a4 4 0 00-4 4v1M7 20.5l-3-3 3-3M4 17.5h12a4 4 '
+    '0 004-4v-1"/>',
+    "shield": '<path d="M12 3.5l7 2.5v5.5c0 4.3-2.9 7.4-7 9-4.1-1.6-7-4.7-7-9V6z"/>'
+    '<path d="M9 9.5l6 6M15 9.5l-6 6"/>',
     "plus": '<path d="M12 5v14M5 12h14"/>',
     "minus": '<path d="M5 12h14"/>',
     "more": '<circle cx="12" cy="5" r="1.2" fill="COLOR"/><circle cx="12" cy="12" r="1.2"'

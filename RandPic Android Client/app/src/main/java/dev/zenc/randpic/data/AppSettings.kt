@@ -30,6 +30,11 @@ class AppSettings(context: Context) {
         get() = prefs.getInt(K_PREFETCH, DEFAULT_PREFETCH).coerceIn(0, MAX_PREFETCH)
         set(v) = prefs.edit { putInt(K_PREFETCH, v.coerceIn(0, MAX_PREFETCH)) }
 
+    /** Gestures and video playback in the viewer. */
+    var viewer: ViewerPrefs
+        get() = ViewerPrefs.fromJson(prefs.getString(K_VIEWER, null))
+        set(v) = prefs.edit { putString(K_VIEWER, v.toJson()) }
+
     // ---- server secret -------------------------------------------------------
 
     fun getSecret(): String {
@@ -124,6 +129,7 @@ class AppSettings(context: Context) {
         private const val K_SECRET = "server_secret_enc"
         private const val K_DARK = "dark_theme"
         private const val K_PREFETCH = "prefetch_ahead"
+        private const val K_VIEWER = "viewer"
         private const val K_PLAYLISTS = "playlists_v2"
         private const val K_PW_SALT = "pw_salt"
         private const val K_PW_HASH = "pw_hash"

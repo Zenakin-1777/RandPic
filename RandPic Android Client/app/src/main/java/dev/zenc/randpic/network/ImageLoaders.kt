@@ -18,11 +18,19 @@ fun buildImageLoader(context: Context, client: ImgServeClient): ImageLoader =
     ImageLoader.Builder(context)
         .components { add(OkHttpNetworkFetcherFactory(callFactory = { client.http })) }
         .memoryCache { MemoryCache.Builder().maxSizePercent(context, 0.25).build() }
-        .diskCache {
-            DiskCache.Builder()
-                .directory(context.cacheDir.resolve("images").toOkioPath())
-                .maxSizeBytes(768L * 1024 * 1024)
-                .build()
-        }
+        .diskCache { imageDiskCache(context) }
         .crossfade(false)
+        .build()
+
+/** Deletes every downloaded image. Only call this while no slideshow is open. */
+fun clearImageCache(context: Context) {
+    val cache = imageDiskCache(context)
+    cache.clear()
+    cache.shutdown()
+}
+
+private fun imageDiskCache(context: Context): DiskCache =
+    DiskCache.Builder()
+        .directory(context.cacheDir.resolve("images").toOkioPath())
+        .maxSizeBytes(768L * 1024 * 1024)
         .build()

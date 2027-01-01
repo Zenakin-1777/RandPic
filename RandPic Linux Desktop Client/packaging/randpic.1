@@ -1,13 +1,13 @@
-.TH RANDPIC 1 "December 2026" "RandPic 1.0.0" "User Commands"
+.TH RANDPIC 1 "December 2026" "RandPic 1.2.0" "User Commands"
 .SH NAME
-randpic \- show images from an imgserve server in random order
+randpic \- show images and videos from an imgserve server in random order
 .SH SYNOPSIS
 .B randpic
 [\fB\-\-play\fR \fINAME\fR | \fB\-\-last\fR] [\fB\-\-reshuffle\fR]
 [\fB\-\-fullscreen\fR | \fB\-\-windowed\fR] [\fB\-\-monitor\fR \fINAME\fR]
 [\fB\-\-autoplay\fR \fISECONDS\fR]
 .SH DESCRIPTION
-Shows one to three full\-size images at a time from a private imgserve library. If RandPic is
+Shows one to three images or videos at a time from a private imgserve library. If RandPic is
 already running, the options apply to the running window. Playback starts once the app is unlocked.
 .SH OPTIONS
 .TP
@@ -27,7 +27,8 @@ Override the setting for starting in fullscreen.
 Use this monitor for fullscreen.
 .TP
 .BR \-\-autoplay " " \fISECONDS\fR
-Change the image every \fISECONDS\fR (1 to 600).
+Go on every \fISECONDS\fR (1 to 600). Videos are played to their end unless the settings say
+otherwise.
 .TP
 .B \-\-list\-monitors
 Print the names \fB\-\-monitor\fR accepts.
@@ -41,4 +42,4 @@ Settings, playlists and the salted hash of the app password. The shared secret i
 keyring.
 .TP
 .I ~/.cache/randpic/
-Downloaded images.
+Downloaded images. Videos are not kept.

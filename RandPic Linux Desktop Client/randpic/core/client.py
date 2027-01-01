@@ -1,14 +1,16 @@
-"""The signed HTTP client. One instance serves both API calls and image downloads."""
+"""The signed HTTP client. One instance serves API calls, image downloads and video streams."""
 
 from __future__ import annotations
 
+import contextlib
 import email.utils
 import logging
 import socket
 import ssl
 import threading
 import time
-from typing import Any
+from collections.abc import Callable, Iterator
+from typing import Any, BinaryIO
 from urllib.parse import urlsplit
 
 import httpx
@@ -24,14 +26,15 @@ from randpic.core.errors import (
     TlsFailure,
     Unreachable,
 )
-from randpic.core.models import Item, Library, SessionInfo, Source
+from randpic.core.models import Item, Library, Media, SessionInfo, Source
 from randpic.core.signing import SignedAuth
 
 log = logging.getLogger(__name__)
 
-MAX_CONNECTIONS = 12
+MAX_CONNECTIONS = 16
 _TIMEOUT = httpx.Timeout(30.0, connect=10.0)
 _CHUNK = 64 * 1024
+MAX_ATTEMPTS = 4  # in a row, before a transfer that keeps breaking off is given up
 # What nginx answers when imgserve drops the connection behind it.
 _PROXY_DROP_STATUSES = {502}
 
@@ -59,7 +62,7 @@ def normalise_address(text: str) -> str:
 
 
 class ImgServeClient:
-    """Typed calls to imgserve v1.1. Thread-safe; every method blocks."""
+    """Typed calls to imgserve 1.1 and 1.2. Thread-safe; every method blocks."""
 
     def __init__(
         self, address: str, secret: str, *, ssl_context: ssl.SSLContext | None = None
@@ -92,7 +95,13 @@ class ImgServeClient:
 
     def create_session(self, sources: tuple[Source, ...]) -> SessionInfo:
         body = {"sources": [source.to_api() for source in sources]}
-        data = self._json("POST", "/v1/sessions", body)
+        try:
+            data = self._json("POST", "/v1/sessions", body)
+        except ApiError as error:
+            # Servers before 1.2 refuse the whole request when it mentions videos.
+            if error.code == "bad_request" and any(s.media is Media.VIDEO for s in sources):
+                raise ApiError(error.status, "videos_unsupported") from error
+            raise
         return _parse(lambda d: SessionInfo(str(d["session_id"]), int(d["total"])), data)
 
     def session(self, session_id: str) -> SessionInfo:
@@ -120,6 +129,67 @@ class ImgServeClient:
     def download(self, url: str, cancelled: threading.Event | None = None) -> bytes:
         """Fetch one image. Raises ``Cancelled`` soon after ``cancelled`` is set."""
         return self._send("GET", url, cancelled=cancelled).content
+
+    def open_stream(self, url: str, start: int = 0, length: int | None = None) -> RangeStream:
+        """Start receiving a file at byte ``start``. The caller reads and closes the stream."""
+        end = "" if length is None else str(start + length - 1)
+        headers = {"Range": f"bytes={start}-{end}", "Accept-Encoding": "identity"}
+        request = self._http.build_request("GET", url, headers=headers)
+        try:
+            response = self._http.send(request, stream=True)
+        except httpx.HTTPError as error:
+            raise _translate(error, self._http.base_url.host) from error
+        except RuntimeError as error:  # the client was closed
+            raise Cancelled from error
+        if response.status_code != 206:
+            try:
+                content = response.read()
+            except httpx.HTTPError:
+                content = b""
+            finally:
+                response.close()
+            _check_status(response, content)
+            raise ImgServeError("The server doesn't support streaming.")
+        return RangeStream(response, self._http.base_url.host)
+
+    def describe(self, url: str) -> tuple[int, str]:
+        """Size and content type of a file, without loading it."""
+        stream = self.open_stream(url, 0, 1)
+        stream.close()
+        return stream.total, stream.content_type
+
+    def download_to(
+        self,
+        url: str,
+        file: BinaryIO,
+        cancelled: threading.Event,
+        on_progress: Callable[[int, int], None],
+    ) -> None:
+        """Copy a file of any size, continuing after interruptions.
+
+        ``on_progress`` receives the bytes copied and the total, on this thread.
+        """
+        done, failures = 0, 0
+        while True:
+            try:
+                stream = self.open_stream(url, done)
+                try:
+                    while chunk := stream.read(_CHUNK * 4):
+                        if cancelled.is_set():
+                            raise Cancelled
+                        file.write(chunk)
+                        done += len(chunk)
+                        failures = 0
+                        on_progress(done, stream.total)
+                finally:
+                    stream.close()
+                if done >= stream.total:
+                    return
+                raise Unreachable  # the answer was cut short
+            except (AuthRejected, TimedOut, Unreachable):
+                failures += 1
+                if failures >= MAX_ATTEMPTS:
+                    raise
 
     # --- plumbing ------------------------------------------------------------------------
 
@@ -174,6 +244,45 @@ class ImgServeClient:
         content = b"".join(chunks)
         _check_status(response, content)
         return httpx.Response(response.status_code, content=content)
+
+
+class RangeStream:
+    """Part of a file on its way. Reading blocks; ``abort`` may be called from another thread."""
+
+    def __init__(self, response: httpx.Response, host: str) -> None:
+        self._response = response
+        self._host = host
+        self._chunks: Iterator[bytes] = response.iter_raw()
+        self.content_type = response.headers.get("Content-Type", "")
+        self._rest = b""
+        try:
+            self.total = int(response.headers["Content-Range"].rpartition("/")[2])
+        except (KeyError, ValueError):
+            response.close()
+            raise ImgServeError("The server's answer wasn't understood.") from None
+
+    def read(self, size: int) -> bytes:
+        """Up to ``size`` bytes, as soon as some are there. Empty at the end."""
+        if not self._rest:
+            try:
+                self._rest = next(self._chunks, b"")
+            except (httpx.HTTPError, httpx.StreamError) as error:
+                if isinstance(error, httpx.HTTPError):
+                    raise _translate(error, self._host) from error
+                raise Cancelled from error
+        data, self._rest = self._rest[:size], self._rest[size:]
+        return data
+
+    def abort(self) -> None:
+        """Make a blocked ``read`` return at once."""
+        network = self._response.extensions.get("network_stream")
+        connection = network.get_extra_info("socket") if network else None
+        if connection is not None:
+            with contextlib.suppress(OSError):
+                connection.shutdown(socket.SHUT_RDWR)
+
+    def close(self) -> None:
+        self._response.close()
 
 
 def _parse(build: Any, data: dict[str, Any]) -> Any:

@@ -2,11 +2,10 @@ package dev.zenc.randpic.network
 
 import dev.zenc.randpic.data.CreatedSession
 import dev.zenc.randpic.data.ItemsPage
+import dev.zenc.randpic.data.Media
 import dev.zenc.randpic.data.PlaylistSource
-import dev.zenc.randpic.data.ScopeInfo
 import dev.zenc.randpic.data.ScopeList
 import dev.zenc.randpic.data.SessionInfo
-import dev.zenc.randpic.data.SessionItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -18,7 +17,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
-import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
@@ -37,7 +35,7 @@ class ApiException(val status: Int, val code: String?, message: String) : Except
 class ImgServeClient(baseUrl: String, secret: String) {
     private val base = baseUrl.trim().trimEnd('/')
 
-    /** Shared with the image loader so image downloads are signed the same way. */
+    /** Shared with the image loader and the video player, so everything is signed the same way. */
     val http: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
@@ -54,27 +52,18 @@ class ImgServeClient(baseUrl: String, secret: String) {
         request("GET", "/v1/health")
     }
 
-    suspend fun scopes(): ScopeList {
-        val o = request("GET", "/v1/scopes") ?: throw emptyBody()
-        val arr = o.getJSONArray("scopes")
-        return ScopeList(
-            pageSize = o.getInt("page_size"),
-            scanning = o.optBoolean("scanning", false),
-            scopes = List(arr.length()) {
-                val s = arr.getJSONObject(it)
-                ScopeInfo(s.getString("name"), s.getLong("count"), s.getLong("pages"), s.getLong("generation"))
-            }
-        )
-    }
+    suspend fun scopes(): ScopeList = parseScopes(request("GET", "/v1/scopes") ?: throw emptyBody())
 
     suspend fun createSession(sources: List<PlaylistSource>): CreatedSession {
-        val arr = JSONArray()
-        for (src in sources) {
-            val s = JSONObject().put("scope", src.scope).put("start_page", src.startPage)
-            if (src.pageCount != null) s.put("page_count", src.pageCount)
-            arr.put(s)
-        }
-        val o = request("POST", "/v1/sessions", JSONObject().put("sources", arr)) ?: throw emptyBody()
+        val o = try {
+            request("POST", "/v1/sessions", sessionRequest(sources))
+        } catch (e: ApiException) {
+            // Servers before 1.2 refuse the whole request when it mentions videos.
+            if (e.code == "bad_request" && sources.any { it.media == Media.VIDEO }) {
+                throw ApiException(e.status, "videos_unsupported", "This playlist has videos, which need imgserve 1.2 on the server.")
+            }
+            throw e
+        } ?: throw emptyBody()
         return CreatedSession(o.getString("session_id"), o.getLong("total"))
     }
 
@@ -83,18 +72,8 @@ class ImgServeClient(baseUrl: String, secret: String) {
         return SessionInfo(o.getString("session_id"), o.getLong("total"), o.getLong("cursor"), o.getBoolean("stale"))
     }
 
-    suspend fun items(id: String, offset: Long, limit: Int): ItemsPage {
-        val o = request("GET", "/v1/sessions/$id/items?offset=$offset&limit=$limit") ?: throw emptyBody()
-        val arr = o.getJSONArray("items")
-        return ItemsPage(
-            total = o.getLong("total"),
-            offset = o.getLong("offset"),
-            items = List(arr.length()) {
-                val i = arr.getJSONObject(it)
-                SessionItem(i.getLong("pos"), i.getString("scope"), i.getLong("id"), i.getString("url"))
-            }
-        )
-    }
+    suspend fun items(id: String, offset: Long, limit: Int): ItemsPage =
+        parseItems(request("GET", "/v1/sessions/$id/items?offset=$offset&limit=$limit") ?: throw emptyBody())
 
     suspend fun setCursor(id: String, cursor: Long) {
         request("PUT", "/v1/sessions/$id/cursor", JSONObject().put("cursor", cursor))
@@ -156,11 +135,19 @@ class ImgServeClient(baseUrl: String, secret: String) {
             "The server closed the connection. This usually means a wrong secret, or this phone's clock is " +
                 "off by more than a minute."
 
+        /** Server errors that the user can do something about, by error code. */
+        private val ADVICE = mapOf(
+            "scope_not_found" to "A folder in this playlist is no longer on the server. Edit the playlist to remove it.",
+            "empty_scope" to "A folder in this playlist no longer has the chosen images or videos. Edit the playlist.",
+            "page_out_of_range" to "A folder in this playlist has fewer pages than before. Edit the playlist to choose a new start page.",
+            "scan_in_progress" to "The server is already scanning the library."
+        )
+
         /** Turns any failure into a short message suitable for the UI. */
         fun friendlyMessage(e: Throwable): String = when (e) {
             is ApiException -> when (e.status) {
                 502, 503, 504 -> DROPPED
-                else -> e.message ?: "Server error (${e.status})"
+                else -> ADVICE[e.code] ?: e.message ?: "Server error (${e.status})"
             }
             is UnknownHostException -> "Can't find that server. Check the address."
             is SSLException -> "Secure connection failed. Check the address and certificate."

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- For themed icons (Android 13 and later), which use only the shape and choose the colour themselves. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="0.33"
+        android:scaleY="0.33"
+        android:translateX="11.76"
+        android:translateY="11.43">
+        <group
+            android:pivotX="128"
+            android:pivotY="134"
+            android:rotation="5">
+            <path
+                android:fillColor="#FFFFFF"
+                android:fillType="evenOdd"
+                android:pathData="M58,68h140a8,8 0 0 1 8,8v108a8,8 0 0 1 -8,8h-140a8,8 0 0 1 -8,-8v-108a8,8 0 0 1 8,-8zM63,78h130a3,3 0 0 1 3,3v98a3,3 0 0 1 -3,3h-130a3,3 0 0 1 -3,-3v-98a3,3 0 0 1 3,-3z" />
+            <path
+                android:fillColor="#FFFFFF"
+                android:pathData="M85,108a13,13 0 1 0 26,0a13,13 0 1 0 -26,0z" />
+            <path
+                android:fillColor="#FFFFFF"
+                android:pathData="M56,166l38,-36 26,22 30,-38 50,50v22h-144z" />
+        </group>
+    </group>
+</vector>

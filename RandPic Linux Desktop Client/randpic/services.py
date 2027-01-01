@@ -17,6 +17,7 @@ from randpic.storage import paths
 from randpic.storage.config_store import ConfigStore
 from randpic.storage.secret_store import SecretStore
 from randpic.storage.settings import Settings
+from randpic.video.library import VideoLibrary
 
 _MB = 1024 * 1024
 
@@ -35,6 +36,7 @@ class Services(QObject):
         self.disk = DiskCache(paths.image_cache_dir(), self.settings.disk_cache_mb * _MB)
         self.client: ImgServeClient | None = None
         self.loader: ImageLoader | None = None
+        self.videos: VideoLibrary | None = None
 
     @property
     def settings(self) -> Settings:
@@ -83,9 +85,11 @@ class Services(QObject):
     def disconnect_server(self) -> None:
         if self.loader:
             self.loader.close()
+        if self.videos:
+            self.videos.close()
         if self.client:
             self.client.close()
-        self.loader = self.client = None
+        self.loader = self.videos = self.client = None
 
     def erase_everything(self) -> None:
         """Forget settings, secret, playlists, password and stored images on this computer."""
@@ -112,4 +116,5 @@ class Services(QObject):
         if secret and self.settings.server_address:
             self.client = ImgServeClient(self.settings.server_address, secret)
             self.loader = ImageLoader(self.client, self.disk, self.main_thread.dispatch)
+            self.videos = VideoLibrary(self.client, self.main_thread.dispatch)
         self.connection_changed.emit()

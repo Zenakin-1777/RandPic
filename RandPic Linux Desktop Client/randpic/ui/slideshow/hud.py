@@ -1,88 +1,33 @@
-"""The controls that appear over the image, and the panels for details, help and errors."""
+"""The controls that appear over what is shown, and the panels for details, help and errors."""
 
 from __future__ import annotations
 
-from PyQt6.QtCore import QPointF, QRectF, QSize, Qt, pyqtSignal
-from PyQt6.QtGui import QAction, QColor, QKeySequence, QMouseEvent, QPainter, QPaintEvent
+from PyQt6.QtCore import QSize, Qt, pyqtSignal
+from PyQt6.QtGui import QAction, QKeySequence, QPainter, QPaintEvent
 from PyQt6.QtWidgets import (
     QFrame,
     QGridLayout,
     QLabel,
     QSizePolicy,
-    QToolTip,
     QVBoxLayout,
     QWidget,
 )
 
 from randpic.ui.slideshow.commands import COMMANDS, GROUPS, MOUSE_HELP
+from randpic.ui.slideshow.sliders import (
+    ACCENT,
+    TRACK,
+    PositionBar,
+    SliderBar,
+    TimeBar,
+    time_text,
+)
 from randpic.ui.widgets import action_button, button, column, label, row
-
-_ACCENT = QColor("#7db3de")
-_TRACK = QColor(255, 255, 255, 60)
-
-
-class PositionBar(QWidget):
-    """Where the current image is in the shuffled list. Click or drag to go elsewhere."""
-
-    sought = pyqtSignal(int)
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.setFixedHeight(22)
-        self.setMouseTracking(True)
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setAccessibleName("Position in the playlist")
-        self._position = 0
-        self._total = 0
-        self._drag: int | None = None
-
-    def set_position(self, position: int, total: int) -> None:
-        self._position, self._total = position, total
-        self.update()
-
-    def _at(self, x: float) -> int:
-        fraction = min(max((x - 7) / max(1, self.width() - 14), 0.0), 1.0)
-        return round(fraction * max(0, self._total - 1))
-
-    def _show_tip(self, event: QMouseEvent) -> None:
-        if self._total:
-            text = f"{self._at(event.position().x()) + 1:,}"
-            QToolTip.showText(event.globalPosition().toPoint(), text, self)
-
-    def mousePressEvent(self, event: QMouseEvent) -> None:
-        if event.button() is Qt.MouseButton.LeftButton:
-            self._drag = self._at(event.position().x())
-            self.update()
-
-    def mouseMoveEvent(self, event: QMouseEvent) -> None:
-        self._show_tip(event)
-        if self._drag is not None:
-            self._drag = self._at(event.position().x())
-            self.update()
-
-    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
-        if self._drag is not None and event.button() is Qt.MouseButton.LeftButton:
-            target, self._drag = self._drag, None
-            self.sought.emit(target)
-            self.update()
-
-    def paintEvent(self, event: QPaintEvent) -> None:
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(Qt.PenStyle.NoPen)
-        middle = self.height() / 2
-        track = QRectF(7, middle - 2, self.width() - 14, 4)
-        painter.setBrush(_TRACK)
-        painter.drawRoundedRect(track, 2, 2)
-        position = self._position if self._drag is None else self._drag
-        x = track.left() + track.width() * position / max(1, self._total - 1)
-        painter.setBrush(_ACCENT)
-        painter.drawRoundedRect(QRectF(track.left(), track.top(), x - track.left(), 4), 2, 2)
-        painter.drawEllipse(QPointF(x, middle), 7, 7)
+from randpic.video.player import Status
 
 
 class ReadyMeter(QWidget):
-    """One mark per upcoming image, filled once it can be shown without waiting."""
+    """One mark per upcoming item, filled once it can be shown without waiting."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -94,7 +39,7 @@ class ReadyMeter(QWidget):
             return
         self._marks = marks
         ready = sum(marks)
-        self.setToolTip(f"{ready} of the next {len(marks)} images are ready")
+        self.setToolTip(f"{ready} of the next {len(marks)} are ready to appear at once")
         self.setVisible(bool(marks))
         self.updateGeometry()
         self.update()
@@ -105,7 +50,7 @@ class ReadyMeter(QWidget):
     def paintEvent(self, event: QPaintEvent) -> None:
         painter = QPainter(self)
         for index, ready in enumerate(self._marks):
-            painter.fillRect(index * 6, 1, 3, 12, _ACCENT if ready else _TRACK)
+            painter.fillRect(index * 6, 1, 3, 12, ACCENT if ready else TRACK)
 
 
 class TopBar(QWidget):
@@ -130,9 +75,46 @@ class TopBar(QWidget):
         self.layout().insertSpacing(2, 8)
 
 
+class VideoBar(QWidget):
+    """The controls of the video in view."""
+
+    def __init__(self, actions: dict[str, QAction]) -> None:
+        super().__init__()
+        self.time = TimeBar()
+        self.volume = SliderBar("Volume")
+        self.volume.setFixedWidth(104)
+        self._place = label()
+        self._place.setMinimumWidth(self._place.fontMetrics().horizontalAdvance("0:00:00") + 4)
+        self._place.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self._length = label("", "muted")
+        self._speed = action_button(actions["speed_normal"])
+        self._speed.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+        layout = row(
+            *(action_button(actions[name]) for name in ("skip_back", "play_pause", "skip_forward")),
+            self._place,
+            self.time,
+            self._length,
+            self._speed,
+            action_button(actions["repeat"]),
+            action_button(actions["mute"]),
+            self.volume,
+            spacing=4,
+        )
+        layout.setStretch(4, 1)
+        layout.insertSpacing(6, 6)
+        self.setLayout(layout)
+
+    def set_status(self, status: Status) -> None:
+        self.time.set_time(status.position, status.buffered, status.duration)
+        self._place.setText(time_text(status.position))
+        self._length.setText(time_text(status.duration))
+
+    def set_speed(self, speed: float) -> None:
+        self._speed.defaultAction().setIconText(f"{speed:g}×")
+
+
 class BottomBar(QWidget):
     sought = pyqtSignal(int)
-    jump = pyqtSignal()
 
     def __init__(self, actions: dict[str, QAction], parent: QWidget) -> None:
         super().__init__(parent)
@@ -147,6 +129,8 @@ class BottomBar(QWidget):
         self._zoom.setMinimumWidth(52)
         self._zoom.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.ready = ReadyMeter()
+        self.video = VideoBar(actions)
+        self.video.hide()
 
         left, right = QWidget(), QWidget()
         left.setLayout(row(self._counter, self.ready, None, spacing=10))
@@ -179,6 +163,7 @@ class BottomBar(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(12, 8, 12, 10)
         layout.setSpacing(4)
+        layout.addWidget(self.video)
         layout.addWidget(self._bar)
         layout.addLayout(controls)
 
@@ -208,38 +193,59 @@ class InfoPanel(_Panel):
         self._grid = QGridLayout(self)
         self._grid.setContentsMargins(16, 14, 18, 14)
         self._grid.setHorizontalSpacing(16)
-        self._values: dict[str, QLabel] = {}
-        for index, name in enumerate(("Folder", "Size", "Format", "File", "Image", "Zoom")):
-            value = label()
-            self._grid.addWidget(label(name, "muted"), index, 0)
+        self._values: dict[str, tuple[QLabel, QLabel]] = {}
+        names = (
+            "Folder",
+            "Size",
+            "Length",
+            "Format",
+            "Rate",
+            "File",
+            "Number",
+            "Zoom",
+            "Decoded by",
+        )
+        for index, name in enumerate(names):
+            title, value = label(name, "muted"), label()
+            self._grid.addWidget(title, index, 0)
             self._grid.addWidget(value, index, 1)
-            self._values[name] = value
+            self._values[name] = (title, value)
 
-    def set_values(self, **values: str) -> None:
-        for name, text in values.items():
-            self._values[name].setText(text)
+    def set_values(self, values: dict[str, str]) -> None:
+        """Lines without a value are left out."""
+        for name, widgets in self._values.items():
+            text = values.get(name, "")
+            widgets[1].setText(text)
+            for widget in widgets:
+                widget.setVisible(bool(text))
         self.adjustSize()
 
 
 class HelpPanel(_Panel):
     """The shortcut list, laid out in columns so it fits one screen."""
 
-    def __init__(self, parent: QWidget) -> None:
+    def __init__(self, parent: QWidget, *, videos: bool) -> None:
         super().__init__(parent)
-        columns = [QVBoxLayout(), QVBoxLayout(), QVBoxLayout()]
-        placement = {"Move": 0, "Auto-play": 0, "View": 1, "Image": 2, "Window": 2}
+        placement = {"Move": 0, "Auto-play": 0, "View": 1, "File": 2, "Window": 2, "Video": 3}
+        columns = [QVBoxLayout() for _ in range(4 if videos else 3)]
         for group in GROUPS:
+            if placement[group] >= len(columns):
+                continue
             entries = [
                 (", ".join(_key_text(key) for key in command.keys), command.text)
                 for command in COMMANDS
                 if command.group == group and command.keys
             ]
             columns[placement[group]].addLayout(self._group(group, entries))
-        columns[0].addLayout(self._group("Mouse", list(MOUSE_HELP)))
+        columns[2].addLayout(
+            self._group(
+                "Mouse", [entry for entry in MOUSE_HELP if videos or "video" not in entry[0]]
+            )
+        )
         for layout in columns:
             layout.setSpacing(14)
             layout.addStretch(1)
-        self.setLayout(row(*columns, spacing=38, margins=22))
+        self.setLayout(row(*columns, spacing=30, margins=22))
 
     @staticmethod
     def _group(title: str, entries: list[tuple[str, str]]) -> QGridLayout:

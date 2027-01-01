@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import shutil
 import signal
 import sys
@@ -21,6 +22,7 @@ from randpic.storage.secret_store import SecretStore
 from randpic.storage.settings import RANGES
 from randpic.ui import theme
 from randpic.ui.main_window import MainWindow, PlayRequest
+from randpic.video.player import wait_until_closed
 
 log = logging.getLogger(__name__)
 
@@ -35,7 +37,8 @@ def _seconds(text: str) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog=APP_ID, description="Shows images from your imgserve server in random order."
+        prog=APP_ID,
+        description="Shows images and videos from your imgserve server in random order.",
     )
     what = parser.add_mutually_exclusive_group()
     what.add_argument("--play", metavar="NAME", default="", help="play the playlist called NAME")
@@ -52,7 +55,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--monitor", default="", help="monitor for fullscreen, such as DP-1")
     parser.add_argument(
         "--autoplay", type=_seconds, default=0, metavar="SECONDS",
-        help="change the image every SECONDS",
+        help="go on every SECONDS",
     )  # fmt: skip
     parser.add_argument("--list-monitors", action="store_true", help="print monitor names and exit")
     parser.add_argument("--verbose", action="store_true", help="log details to the terminal")
@@ -127,4 +130,9 @@ def main(arguments: list[str] | None = None) -> int:
     heartbeat = QTimer()
     heartbeat.start(500)
     heartbeat.timeout.connect(lambda: None)
-    return app.exec()
+    code = app.exec()
+    if not wait_until_closed(3.0):
+        # A player still waits for the server. Python can't end cleanly with libmpv calling into it.
+        log.warning("a video player didn't stop in time")
+        os._exit(code)
+    return code

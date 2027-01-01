@@ -19,7 +19,7 @@ from PyQt6.QtWidgets import (
 )
 
 from randpic.core.client import normalise_address
-from randpic.core.models import Library
+from randpic.core.models import Library, Media
 from randpic.core.signing import MIN_SECRET_LENGTH
 from randpic.services import Services
 from randpic.storage import app_lock
@@ -136,6 +136,8 @@ class SettingsPage(QWidget):
         for name, build in (
             ("Connection", self._connection),
             ("Viewing", self._viewing),
+            ("Videos", self._videos),
+            ("Mouse and keys", self._input),
             ("Fullscreen", self._fullscreen),
             ("Storage", self._storage),
             ("Privacy", self._privacy),
@@ -198,7 +200,7 @@ class SettingsPage(QWidget):
 
         self._save = button("Save and test", self._save_connection, "primary")
         self._rescan = button("Rescan library", self._start_rescan)
-        self._rescan.setToolTip("Ask the server to look for added and removed images")
+        self._rescan.setToolTip("Ask the server to look for added and removed files")
         self._rescan.setEnabled(self._services.configured)
         buttons = QWidget()
         buttons.setLayout(row(self._save, self._rescan, None))
@@ -254,10 +256,16 @@ class SettingsPage(QWidget):
 
         def connected(library: Library) -> None:
             self._busy(False)
-            folders = count_text(len(library.scopes), "folder")
-            images = count_text(library.image_count, "image")
+            folders = count_text(len(library.folders_in()), "folder")
+            if nested := len(library.scopes) - len(library.folders_in()):
+                folders += f" with {count_text(nested, 'subfolder')}"
+            files = Media.IMAGE.count(library.total(Media.IMAGE))
+            if library.supports_videos:
+                files += f", {Media.VIDEO.count(library.total(Media.VIDEO))}"
+            elif library.scopes:
+                files += ". Videos need imgserve 1.2 on the server"
             scanning = " The server is scanning." if library.scanning else ""
-            self._report(f"Connected. {folders}, {images}.{scanning}{remark}")
+            self._report(f"Connected. {folders}, {files}.{scanning}{remark}")
 
         def failed(error: Exception) -> None:
             self._busy(False)
@@ -270,7 +278,7 @@ class SettingsPage(QWidget):
         if client is None or not confirm(
             self,
             "Rescan the library?",
-            "The server looks for added and removed images. Playlists you were in the middle of "
+            "The server looks for added and removed files. Playlists you were in the middle of "
             "are reshuffled the next time you play them.",
             "Rescan",
         ):
@@ -296,7 +304,7 @@ class SettingsPage(QWidget):
     def _viewing(self, section: _Section) -> None:
         settings = self._services.settings
         section.heading("Layout")
-        layouts = [("1", "One image"), ("2", "Two side by side"), ("3", "Three side by side")]
+        layouts = [("1", "One at a time"), ("2", "Two side by side"), ("3", "Three side by side")]
         columns = ChoiceBox(layouts, str(settings.columns))
         columns.currentIndexChanged.connect(lambda _: self._set("columns")(int(columns.value())))
         section.field("Show", columns, "Side by side suits portrait photos on a wide monitor.")
@@ -311,20 +319,75 @@ class SettingsPage(QWidget):
         fades = [("off", "Never"), ("auto", "During auto-play"), ("always", "Always")]
         section.field("Crossfade", self._choice("crossfade", fades))
 
-        section.heading("Mouse")
-        wheels = [("navigate", "Next and previous image"), ("zoom", "Zoom")]
-        section.field("Wheel", self._choice("wheel", wheels), "Ctrl and the wheel always zoom.")
+        section.heading("Loading ahead")
+        section.field(
+            "Items ahead",
+            self._number("prefetch", zero="Off"),
+            "How far to look ahead for images to have ready.",
+        )
+
+    def _videos(self, section: _Section) -> None:
+        settings = self._services.settings
+        section.heading("Playing")
+        section.switch("Play automatically", settings.video_start, self._set("video_start"))
+        section.switch(
+            "Start without sound",
+            settings.video_muted,
+            self._set("video_muted"),
+            "Applies when a playlist is opened. Press M during a video to turn the sound on.",
+        )
+        ends = [("loop", "Repeat it"), ("next", "Go on"), ("stop", "Stop")]
+        section.field("When a video ends", self._choice("video_end", ends))
+        turns = [("end", "Play videos to their end"), ("interval", "Go on after the same time")]
+        section.field("During auto-play", self._choice("video_autoplay", turns))
+        section.field("Skip by", self._number("video_skip_seconds", " s"))
+
+        section.heading("Performance")
+        section.field(
+            "Videos ahead",
+            self._number("video_prefetch", zero="Off"),
+            "How many upcoming videos to load the first 4 MB of, so they start at once.",
+        )
+        section.switch(
+            "Decode with the graphics card",
+            settings.video_hardware,
+            self._set("video_hardware"),
+            "Turn this off if videos show wrong colours or stripes.",
+        )
+
+    def _input(self, section: _Section) -> None:
+        settings = self._services.settings
+        section.heading("On images")
+        clicks = [("navigate", "Next and previous"), ("none", "Nothing")]
+        section.field("Click", self._choice("click", clicks))
         section.switch(
             "Clicking the left side goes back",
             settings.click_left_goes_back,
             self._set("click_left_goes_back"),
         )
+        wheels = [("navigate", "Next and previous"), ("zoom", "Zoom"), ("none", "Nothing")]
+        section.field("Wheel", self._choice("wheel", wheels), "Ctrl and the wheel always zoom.")
 
-        section.heading("Downloads")
+        section.heading("On videos")
+        video_clicks = [
+            ("pause", "Play or pause"), ("navigate", "Next and previous"), ("none", "Nothing"),
+        ]  # fmt: skip
         section.field(
-            "Images ahead",
-            self._number("prefetch", zero="Off"),
-            "How many upcoming images to have ready.",
+            "Click",
+            self._choice("video_click", video_clicks),
+            "Unless clicking goes to the next one, a double-click switches fullscreen.",
+        )
+        video_wheels = [
+            ("same", "The same as on images"), ("volume", "Volume"), ("seek", "Skip 5 seconds"),
+        ]  # fmt: skip
+        section.field("Wheel", self._choice("video_wheel", video_wheels))
+
+        section.heading("Keys")
+        section.switch(
+            "Press Esc twice to leave a playlist",
+            settings.esc_twice,
+            self._set("esc_twice"),
+            "To switch off mouse and keys for a while, press Ctrl+K during a slideshow.",
         )
 
     def _fullscreen(self, section: _Section) -> None:
@@ -351,12 +414,12 @@ class SettingsPage(QWidget):
 
     def _storage(self, section: _Section) -> None:
         settings = self._services.settings
-        section.heading("Saved images")
+        section.heading("Saved files")
         folder = Path(settings.save_folder) if settings.save_folder else default_folder()
         where = label(str(folder), wrap=True)
 
         def choose() -> None:
-            chosen = QFileDialog.getExistingDirectory(self, "Save images in", where.text())
+            chosen = QFileDialog.getExistingDirectory(self, "Save in", where.text())
             if chosen:
                 where.setText(chosen)
                 self._services.change_settings(save_folder=chosen)
@@ -373,7 +436,8 @@ class SettingsPage(QWidget):
         section.field(
             "Use up to",
             limit,
-            "Images already downloaded are kept here, so going back or resuming is instant.",
+            "Images already downloaded are kept here, so going back or resuming is instant. "
+            "Videos are never kept on disk.",
         )
         used = label("", "muted")
         clear = button("Empty cache", lambda: refresh(clear_first=True))

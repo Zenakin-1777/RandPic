@@ -9,10 +9,15 @@ import coil3.ImageLoader
 import coil3.request.Disposable
 import coil3.request.ImageRequest
 import coil3.size.Scale
+import dev.zenc.randpic.data.Media
 import dev.zenc.randpic.data.Playlist
 import dev.zenc.randpic.data.SessionItem
+import dev.zenc.randpic.data.ViewerPrefs
 import dev.zenc.randpic.network.ApiException
 import dev.zenc.randpic.network.ImgServeClient
+import dev.zenc.randpic.video.VideoCache
+import dev.zenc.randpic.video.VideoPlayback
+import dev.zenc.randpic.video.VideoPreloader
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -35,7 +40,8 @@ sealed interface SlideshowState {
  *
  * The server owns the shuffled order (a "session"); this class only walks it:
  * next = position + 1, back = position - 1. It keeps a few 100-item windows of
- * the list in memory, prefetches upcoming images into Coil's caches, and
+ * the list in memory, prefetches upcoming images into Coil's caches and the
+ * start of upcoming videos into the video cache, plays the current video, and
  * reports the position back to the server so the run can be resumed later.
  *
  * All members must be used from the main thread.
@@ -46,6 +52,7 @@ class SlideshowSession(
     val imageLoader: ImageLoader,
     private val appContext: Context,
     private val prefetchAhead: Int,
+    val prefs: ViewerPrefs,
     private val resume: Boolean,
     private val appScope: CoroutineScope, // outlives this session; used to flush the final cursor
     private val onSessionChanged: (String) -> Unit
@@ -63,6 +70,17 @@ class SlideshowSession(
     /** One-line message for the UI (e.g. "Library updated"); cleared via [dismissNotice]. */
     var notice: String? by mutableStateOf(null)
         private set
+
+    private val videoSources = VideoCache.dataSourceFactory(appContext, client)
+    private val videoPreloader = VideoPreloader(appContext, videoSources, scope, prefs.preloadOnMobileData)
+    val video = VideoPlayback(
+        context = appContext,
+        dataSources = videoSources,
+        prefs = prefs,
+        scope = scope,
+        onFinished = ::next,
+        onLibraryUpdated = { reshuffle(LIBRARY_UPDATED) }
+    )
 
     private var sessionId: String = ""
     private val chunks = HashMap<Long, List<SessionItem>>()
@@ -93,8 +111,9 @@ class SlideshowSession(
     fun next() = move(+1)
     fun previous() = move(-1)
     fun dismissNotice() { notice = null }
+    fun showNotice(text: String) { notice = text }
 
-    fun imageUrl(item: SessionItem): String = client.absoluteUrl(item.url)
+    fun absoluteUrl(item: SessionItem): String = client.absoluteUrl(item.url)
 
     fun updateViewport(width: Int, height: Int) {
         if (width == viewportW && height == viewportH) return
@@ -112,6 +131,8 @@ class SlideshowSession(
         }
         inflight.values.forEach { it.dispose() }
         inflight.clear()
+        videoPreloader.want(emptyList())
+        video.release()
         scope.cancel()
     }
 
@@ -132,6 +153,7 @@ class SlideshowSession(
     private fun reshuffle(message: String) {
         if (restarting) return
         restarting = true
+        video.stop()
         scope.launch {
             try {
                 notice = message
@@ -157,18 +179,31 @@ class SlideshowSession(
                     ensureChunk(target / CHUNK)
                     item = itemAt(target)
                 }
-                if (item != null && position == target) current = item
+                if (item != null && position == target) show(item)
                 topUpChunks()
                 prefetch()
                 scheduleCursor()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ApiException) {
-                if (e.status == 410) reshuffle("Library was updated, reshuffled")
+                if (e.status == 410) reshuffle(LIBRARY_UPDATED)
                 else notice = ImgServeClient.friendlyMessage(e)
             } catch (e: Exception) {
                 notice = ImgServeClient.friendlyMessage(e)
             }
+        }
+    }
+
+    /** Makes [item] the current one, and starts or stops the player to match. */
+    private fun show(item: SessionItem) {
+        if (item == current) return
+        current = item
+        if (item.media == Media.VIDEO) {
+            val url = absoluteUrl(item)
+            videoPreloader.cancel(url)
+            video.show(url)
+        } else {
+            video.stop()
         }
     }
 
@@ -200,8 +235,8 @@ class SlideshowSession(
             onSessionChanged(created.id)
         }
         ensureChunk(position / CHUNK)
-        current = itemAt(position)
         state = SlideshowState.Ready
+        itemAt(position)?.let(::show)
         topUpChunks()
         prefetch()
     }
@@ -232,17 +267,24 @@ class SlideshowSession(
 
     /**
      * Downloads and decodes upcoming images at screen size so they are in Coil's memory cache
-     * when the user taps. Requests outside the new window are cancelled.
+     * when the user taps, and stores the start of the next few videos. Requests outside the new
+     * window are cancelled.
      */
     private fun prefetch() {
         if (prefetchAhead == 0 || viewportW == 0 || viewportH == 0 || state != SlideshowState.Ready) return
         val wanted = LinkedHashMap<String, Long>()
+        val videos = ArrayList<String>()
         val candidates = (1..prefetchAhead).map { position + it } + listOf(position - 1, position - 2)
         for (p in candidates) {
             if (p < 0 || p >= total) continue
             val item = itemAt(p) ?: continue
-            wanted[imageUrl(item)] = p
+            if (item.media == Media.IMAGE) {
+                wanted[absoluteUrl(item)] = p
+            } else if (p > position && videos.size < VIDEOS_AHEAD) {
+                videos += absoluteUrl(item)
+            }
         }
+        videoPreloader.want(videos)
         inflight.entries.removeAll { (url, handle) ->
             if (url !in wanted) {
                 handle.dispose()
@@ -278,5 +320,7 @@ class SlideshowSession(
         const val CHUNK = 100L
         const val MAX_CHUNKS = 5
         const val CURSOR_DEBOUNCE_MS = 1500L
+        const val VIDEOS_AHEAD = 2
+        const val LIBRARY_UPDATED = "Library was updated, reshuffled"
     }
 }

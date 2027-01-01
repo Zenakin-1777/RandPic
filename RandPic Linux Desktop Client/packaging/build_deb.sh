@@ -42,12 +42,13 @@ Priority: optional
 Architecture: all
 Installed-Size: $(du -sk "$root/usr" | cut -f1)
 Maintainer: Robert <randpic@localhost>
-Depends: python3 (>= 3.11), python3-pyqt6, python3-pyqt6.qtsvg, python3-httpx, python3-secretstorage, python3-gi, gir1.2-gdkpixbuf-2.0, qt6-image-formats-plugins
+Depends: python3 (>= 3.11), python3-pyqt6, python3-pyqt6.qtsvg, python3-httpx, python3-secretstorage, python3-gi, gir1.2-gdkpixbuf-2.0, qt6-image-formats-plugins, python3-mpv, libmpv2
 Recommends: gnome-keyring, heif-gdk-pixbuf, libavif-gdk-pixbuf
-Description: Fullscreen random-image viewer for imgserve
- Shows full-size images from a private imgserve server in random order, with
- instant forward and back, playlists that resume where you stopped, side by
- side layouts, zoom, auto-play and support for several monitors.
+Description: Fullscreen random image and video viewer for imgserve
+ Shows full-size images and videos from a private imgserve server in random
+ order, with instant forward and back, playlists that resume where you stopped,
+ a built-in video player, side by side layouts, zoom, auto-play and support for
+ several monitors.
 EOF
 
 mkdir -p dist

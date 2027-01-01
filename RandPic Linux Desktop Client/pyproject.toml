@@ -4,10 +4,10 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "randpic-desktop"
-description = "A fullscreen random-image viewer for imgserve"
+description = "A fullscreen random image and video viewer for imgserve"
 requires-python = ">=3.11"
 dynamic = ["version"]
-dependencies = ["PyQt6>=6.4", "httpx>=0.26", "SecretStorage>=3.3", "PyGObject>=3.42"]
+dependencies = ["PyQt6>=6.4", "httpx>=0.26", "SecretStorage>=3.3", "PyGObject>=3.42", "mpv>=1.0.4"]
 
 [project.gui-scripts]
 randpic = "randpic.app:main"
@@ -45,5 +45,5 @@ module = ["randpic.ui.*", "randpic.desktop.*"]
 disable_error_code = ["override", "union-attr"]
 
 [[tool.mypy.overrides]]
-module = ["gi.*", "secretstorage.*"]
+module = ["gi.*", "secretstorage.*", "mpv"]
 ignore_missing_imports = true

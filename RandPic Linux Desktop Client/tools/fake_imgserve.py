@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A small stand-in for imgserve v1.1, written from docs/API.md. For tests and local trials only.
+"""A small stand-in for imgserve 1.3, written from docs/API.md. For tests and local trials only.
 
     python3 tools/fake_imgserve.py --media ~/Pictures --port 8443
 
@@ -31,12 +31,18 @@ TYPES = {
     ".webp": "image/webp", ".avif": "image/avif", ".heic": "image/heic", ".bmp": "image/bmp",
     ".tif": "image/tiff", ".tiff": "image/tiff",
 }  # fmt: skip
+VIDEO_TYPES = {
+    ".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm",
+    ".mkv": "video/x-matroska", ".avi": "video/x-msvideo",
+}  # fmt: skip
+# A folder's images and its videos: (generation, files) for each kind.
+Pools = dict[str, tuple[int, list[Path]]]
 
 
 @dataclass
 class Session:
-    sources: list[tuple[str, int]]
-    entries: list[tuple[str, int]]
+    sources: list[tuple[str, str, int]]  # folder, kind, generation
+    entries: list[tuple[str, str, int]]  # folder, kind, id
     cursor: int = 0
 
 
@@ -50,8 +56,11 @@ class Library:
     auth_window: int = 60
     clock_offset: float = 0.0
     image_delay: float = 0.0
+    video_support: bool = True  # False behaves like imgserve 1.1
+    nested_scopes: bool = True  # False lists only top-level folders, as before 1.3
+    drop_video_after: int = 0  # end each video answer after this many bytes, like a bad network
     proxy_mode: bool = False  # answer 502 like nginx instead of closing the connection
-    scopes: dict[str, tuple[int, list[Path]]] = field(default_factory=dict)
+    scopes: dict[str, Pools] = field(default_factory=dict)
     sessions: dict[str, Session] = field(default_factory=dict)
     nonces: set[str] = field(default_factory=set)
     log: list[tuple[str, str]] = field(default_factory=list)
@@ -62,11 +71,39 @@ class Library:
 
     def rescan(self) -> None:
         for folder in sorted(p for p in self.media.iterdir() if p.is_dir()):
-            files = sorted(p for p in folder.rglob("*") if p.suffix.lower() in TYPES)
-            self.scopes[folder.name] = (time.time_ns(), files)
+            files = sorted((p for p in folder.rglob("*") if p.is_file()), key=lambda p: p.parts)
+            self.scopes[folder.name] = {
+                media: (time.time_ns(), [p for p in files if p.suffix.lower() in types])
+                for media, types in (("image", TYPES), ("video", VIDEO_TYPES))
+            }
+
+    def files(self, scope: str, media: str = "image") -> list[Path]:
+        return self.scopes[scope][media][1]
+
+    def folders(self) -> list[str]:
+        """All folders with files in them, by path."""
+        found = set(self.scopes)
+        if self.nested_scopes:
+            for root, pools in self.scopes.items():
+                for _, files in pools.values():
+                    for file in files:
+                        inside = file.parent.relative_to(self.media / root)
+                        found |= {
+                            "/".join((root, *inside.parts[:depth]))
+                            for depth in range(len(inside.parts) + 1)
+                        }
+        return sorted(found, key=lambda path: path.split("/"))
+
+    def ids(self, folder: str, media: str) -> list[int]:
+        """The numbers of a folder's files in the pool of its top-level folder."""
+        inside = self.media / folder
+        files = self.files(folder.partition("/")[0], media)
+        return [number for number, file in enumerate(files) if file.is_relative_to(inside)]
 
     def stale(self, session: Session) -> bool:
-        return any(self.scopes[name][0] != generation for name, generation in session.sources)
+        return any(
+            self.scopes[name][media][0] != generation for name, media, generation in session.sources
+        )
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -126,14 +163,12 @@ class Handler(BaseHTTPRequestHandler):
             case ("GET", "v1", "health"):
                 self._json(200, {"status": "ok", "scopes": len(library.scopes), "scanning": False})
             case ("GET", "v1", "scopes"):
-                scopes = [
-                    {
-                        "name": name, "count": len(files), "generation": generation,
-                        "pages": -(-len(files) // library.page_size),
-                        "scanned_at": "2026-12-01T03:00:00Z",
-                    }
-                    for name, (generation, files) in library.scopes.items()
-                ]  # fmt: skip
+                scopes = []
+                for name in library.folders():
+                    scope = {"name": name, **self._pool(name, "image")}
+                    if library.video_support:
+                        scope["videos"] = self._pool(name, "video")
+                    scopes.append(scope)
                 page = {"page_size": library.page_size, "scanning": False, "scopes": scopes}
                 self._json(200, page)
             case ("POST", "v1", "sessions"):
@@ -145,7 +180,9 @@ class Handler(BaseHTTPRequestHandler):
                 session = self._session(key)
                 self._json(200, {
                     "session_id": key, "total": len(session.entries), "cursor": session.cursor,
-                    "sources": [{"scope": s, "generation": g} for s, g in session.sources],
+                    "sources": [
+                        {"scope": s, "media": m, "generation": g} for s, m, g in session.sources
+                    ],
                     "created_at": "2026-12-01T03:00:00Z", "stale": library.stale(session),
                 })  # fmt: skip
             case ("DELETE", "v1", "sessions", key):
@@ -161,8 +198,19 @@ class Handler(BaseHTTPRequestHandler):
                 self._items(key, int(query["offset"][0]), int(query.get("limit", ["100"])[0]))
             case ("GET", "v1", "images", scope, generation, number):
                 self._image(scope, int(generation), int(number))
+            case ("GET", "v1", "videos", scope, generation, number) if library.video_support:
+                self._video(scope, int(generation), int(number))
             case _:
                 raise Failure(404, "not_found", "no such endpoint")
+
+    def _pool(self, folder: str, media: str) -> dict:
+        generation, _ = self.library.scopes[folder.partition("/")[0]][media]
+        count = len(self.library.ids(folder, media))
+        return {
+            "count": count, "generation": generation,
+            "pages": -(-count // self.library.page_size),
+            "scanned_at": "2026-12-01T03:00:00Z",
+        }  # fmt: skip
 
     def _session(self, key: str) -> Session:
         if key not in self.library.sessions:
@@ -172,24 +220,34 @@ class Handler(BaseHTTPRequestHandler):
     def _create(self, body: dict) -> None:
         library, size = self.library, self.library.page_size
         sources = body.get("sources") or []
-        if set(body) - {"sources"} or not 1 <= len(sources) <= 16:
-            raise Failure(400, "bad_request", "1 to 16 sources are required")
-        if len({source["scope"] for source in sources}) != len(sources):
-            raise Failure(400, "duplicate_scope", "each folder may appear once")
-        entries, used = [], []
+        most = 32 if library.video_support else 16
+        if set(body) - {"sources"} or not 1 <= len(sources) <= most:
+            raise Failure(400, "bad_request", f"1 to {most} sources are required")
+        known = {"scope", "start_page", "page_count"}
+        if library.video_support:
+            known.add("media")
+        if any(set(source) - known for source in sources):
+            raise Failure(400, "bad_request", "unknown field")
+        if len({(s["scope"], s.get("media", "image")) for s in sources}) != len(sources):
+            raise Failure(400, "duplicate_scope", "each folder may appear once per kind")
+        entries, used = set(), set()  # a file in two chosen folders counts once
+        folders = library.folders()
         for source in sources:
-            if source["scope"] not in library.scopes:
+            if source["scope"] not in folders:
                 raise Failure(404, "scope_not_found", f"unknown folder {source['scope']}")
-            generation, files = library.scopes[source["scope"]]
-            if not files:
-                raise Failure(409, "empty_scope", "the folder has no images")
+            media = source.get("media", "image")
+            root = source["scope"].partition("/")[0]
+            ids = library.ids(source["scope"], media)
+            if not ids:
+                raise Failure(409, "empty_scope", f"the folder has no {media}s")
             start = source.get("start_page", 0) * size
-            if start >= len(files):
+            if start >= len(ids):
                 raise Failure(400, "page_out_of_range", "the start page is past the end")
             count = source.get("page_count")
-            end = len(files) if count is None else min(len(files), start + count * size)
-            entries += [(source["scope"], number) for number in range(start, end)]
-            used.append((source["scope"], generation))
+            end = None if count is None else start + count * size
+            entries |= {(root, media, number) for number in ids[start:end]}
+            used.add((root, media, library.scopes[root][media][0]))
+        entries, used = sorted(entries), sorted(used)
         random.shuffle(entries)
         key = secrets.token_hex(16)
         library.sessions[key] = Session(used, entries)
@@ -201,25 +259,51 @@ class Handler(BaseHTTPRequestHandler):
             raise Failure(410, "session_stale", "the library was rescanned")
         if not 1 <= limit <= 500 or not 0 <= offset <= len(session.entries):
             raise Failure(400, "out_of_range", "offset or limit out of range")
-        generations = dict(session.sources)
-        items = [
-            {
-                "pos": offset + index, "scope": scope, "id": number,
-                "url": f"/v1/images/{quote(scope, safe='')}/{generations[scope]}/{number}",
-            }
-            for index, (scope, number) in enumerate(session.entries[offset : offset + limit])
-        ]  # fmt: skip
+        generations = {(scope, media): number for scope, media, number in session.sources}
+        items = []
+        for index, (scope, media, number) in enumerate(session.entries[offset : offset + limit]):
+            place = f"{quote(scope, safe='')}/{generations[scope, media]}/{number}"
+            item = {"pos": offset + index, "scope": scope, "id": number}
+            item["url"] = f"/v1/{media}s/{place}"
+            if self.library.video_support:
+                item["media"] = media
+            if self.library.nested_scopes:
+                file = self.library.files(scope, media)[number]
+                item["folder"] = file.parent.relative_to(self.library.media).as_posix()
+            items.append(item)
         page = {"session_id": key, "total": len(session.entries), "offset": offset, "items": items}
         self._json(200, page)
 
     def _image(self, scope: str, generation: int, number: int) -> None:
-        current, files = self.library.scopes.get(scope, (0, []))
+        path = self._file("image", scope, generation, number)
+        time.sleep(self.library.image_delay)
+        self._answer(200, path.read_bytes(), TYPES[path.suffix.lower()])
+
+    def _file(self, media: str, scope: str, generation: int, number: int) -> Path:
+        current, files = self.library.scopes.get(scope, {}).get(media, (0, []))
         if generation != current:
             raise Failure(410, "stale_generation", "the library was rescanned")
         if number >= len(files) or not files[number].exists():
-            raise Failure(404, "not_found", "image not found")
-        time.sleep(self.library.image_delay)
-        self._answer(200, files[number].read_bytes(), TYPES[files[number].suffix.lower()])
+            raise Failure(404, "not_found", f"{media} not found")
+        return files[number]
+
+    def _video(self, scope: str, generation: int, number: int) -> None:
+        """Answers one range, as the server does. RandPic never asks for a whole video at once."""
+        path = self._file("video", scope, generation, number)
+        data = path.read_bytes()
+        wanted = re.fullmatch(r"bytes=(\d+)-(\d*)", self.headers.get("Range", ""))
+        start = int(wanted[1]) if wanted else 0
+        end = min(int(wanted[2]) + 1 if wanted and wanted[2] else len(data), len(data))
+        self.send_response(206 if wanted and start < len(data) else 416 if wanted else 200)
+        self.send_header("Content-Type", VIDEO_TYPES[path.suffix.lower()])
+        self.send_header("Content-Range", f"bytes {start}-{end - 1}/{len(data)}")
+        self.send_header("Content-Length", str(max(0, end - start)))
+        self.end_headers()
+        limit = self.library.drop_video_after
+        if limit and end - start > limit:
+            self.close_connection = True
+            end = start + limit
+        self.wfile.write(data[start:end])
 
     def _json(self, status: int, data: dict) -> None:
         self._answer(status, json.dumps(data).encode(), "application/json")

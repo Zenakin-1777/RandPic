@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from PyQt6.QtCore import QByteArray, QEvent, QPoint, QRect, Qt, QTimer
 from PyQt6.QtGui import QCloseEvent, QGuiApplication, QKeySequence, QScreen, QShortcut
+from PyQt6.QtOpenGLWidgets import QOpenGLWidget
 from PyQt6.QtWidgets import QApplication, QDialog, QStackedLayout, QWidget
 
 from randpic import APP_NAME
@@ -19,6 +20,8 @@ from randpic.ui.home_page import HomePage
 from randpic.ui.lock_pages import LoginPage, SetPasswordPage
 from randpic.ui.settings_page import SettingsPage
 from randpic.ui.slideshow.page import SlideshowPage
+from randpic.ui.widgets import confirm
+from randpic.video.pane import opengl_works
 
 
 @dataclass(frozen=True)
@@ -49,6 +52,10 @@ class MainWindow(QWidget):
         self._windowed_area = QRect()  # where the window was before fullscreen
         self._theme = services.settings.theme
 
+        # Qt replaces a window when the first OpenGL widget is added to it, which would flash and
+        # drop fullscreen at the first video. One that is there from the start prevents that.
+        if opengl_works():
+            QOpenGLWidget(self).hide()
         self._stack = QStackedLayout(self)
         self._stack.setContentsMargins(0, 0, 0, 0)
         self._home = HomePage(services)
@@ -323,6 +330,12 @@ class MainWindow(QWidget):
         self._services.store.update(window=saved)
 
     def closeEvent(self, event: QCloseEvent) -> None:
+        videos = self._services.videos
+        if event.spontaneous() and videos and videos.saving:
+            question = "A video is still being saved"
+            if not confirm(self, question, "Closing now stops it.", "Close anyway"):
+                event.ignore()
+                return
         if not self.isFullScreen():  # otherwise it was saved on entering fullscreen
             self._save_geometry()
         self._end_slideshow()

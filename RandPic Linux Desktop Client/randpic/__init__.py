@@ -1,5 +1,5 @@
-"""RandPic Desktop: a fullscreen random-image viewer for imgserve."""
+"""RandPic Desktop: a fullscreen viewer for the images and videos of an imgserve server."""
 
-__version__ = "1.0.0"
+__version__ = "1.2.0"
 APP_ID = "randpic"
 APP_NAME = "RandPic"

@@ -1,9 +1,10 @@
-"""Draws one to three images and turns mouse input into intentions."""
+"""Lays out one to three images or videos, draws the images, and interprets the mouse."""
 
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from typing import Protocol
 
 from PyQt6.QtCore import (
     QBuffer,
@@ -44,28 +45,49 @@ _FADE_MS = 260
 _GAP = 6
 
 
+class Film(Protocol):
+    """A widget on top of the canvas that shows a video. The canvas only decides where."""
+
+    def arrange(self, area: QRect, size: QSizeF, scale: float, pan: QPointF, turn: int) -> None: ...
+    def grabFramebuffer(self) -> QImage: ...
+    def show(self) -> None: ...
+    def hide(self) -> None: ...
+
+
 @dataclass
 class Cell:
-    """The space for one image, and how that image is being looked at."""
+    """The space for one image or video, and how it is being looked at."""
 
     picture: DecodedImage | None = None
+    film: Film | None = None
+    film_size: QSizeF = field(default_factory=QSizeF)
     levels: list[QImage] = field(default_factory=list)  # full size and smaller, once needed
     movie: QMovie | None = None
+    still: QImage | None = None  # the last frame of a video that was stopped
     message: str = ""
     loading: bool = False
-    zoom: float | None = None  # screen points per image pixel; None follows the scale mode
+    zoom: float | None = None  # screen points per original pixel; None follows the scale mode
     pan: QPointF = field(default_factory=QPointF)
     rotation: int = 0
 
     @property
     def source(self) -> QSizeF:
         """Size of the original in pixels, as rotated by the user."""
-        if self.picture is None:
+        if self.picture is not None:
+            size = QSizeF(self.picture.width, self.picture.height)
+        elif self.film is not None:
+            size = self.film_size
+        else:
             return QSizeF()
-        size = QSizeF(self.picture.width, self.picture.height)
         return size.transposed() if self.rotation % 180 else size
 
+    @property
+    def filled(self) -> bool:
+        return self.picture is not None or self.film is not None
+
     def stop(self) -> None:
+        if self.film:
+            self.film.hide()
         if self.movie:
             self.movie.stop()
             self.movie.deleteLater()
@@ -75,6 +97,9 @@ class Cell:
 class Canvas(QWidget):
     forward = pyqtSignal()
     backward = pyqtSignal()
+    film_clicked = pyqtSignal()
+    film_double_clicked = pyqtSignal()
+    film_wheel = pyqtSignal(int)  # steps, positive away from the user
     menu_requested = pyqtSignal(object)  # global position
     pointer_moved = pyqtSignal(object)  # position in the canvas
     viewport_changed = pyqtSignal()
@@ -89,13 +114,17 @@ class Canvas(QWidget):
         self.scale_mode = "fit"
         self.enlarge_small = True
         self.blur_backdrop = False
-        self.wheel_zooms = False
+        # What the mouse does; see CHOICES in the settings.
+        self.click = "navigate"
         self.left_goes_back = True
+        self.wheel = "navigate"
+        self.film_click = "pause"
+        self.film_wheel_action = "same"
         self._active = 0
         self._press: QPointF | None = None
         self._last_drag = QPointF()
         self._dragging = False
-        self._wheel = 0
+        self._wheel_sum = 0
         self._wheel_pause = QElapsedTimer()
         self._old_frame: QPixmap | None = None
         self._fade = QVariantAnimation(self)
@@ -134,6 +163,23 @@ class Canvas(QWidget):
         """The same image decoded at another size: keep zoom, rotation and animation."""
         self.cells[index].picture = picture
         self._after_view_change(index)
+
+    def show_film(self, index: int, film: Film, size: QSizeF) -> None:
+        """Show a video whose first frame is ready."""
+        if self.cells[index].film is not film:
+            self.cells[index].stop()
+        self.cells[index] = Cell(film=film, film_size=size)
+        self._after_view_change(index)
+        film.show()
+
+    def freeze_films(self) -> None:
+        """Keep the last frames of videos on screen while the videos themselves are stopped."""
+        for index, cell in enumerate(self.cells):
+            if cell.film:
+                still = cell.film.grabFramebuffer()
+                cell.stop()
+                self.cells[index] = Cell(still=still)
+        self.update()
 
     def show_message(self, index: int, message: str) -> None:
         self.cells[index].stop()
@@ -176,7 +222,7 @@ class Canvas(QWidget):
 
     @property
     def active(self) -> int:
-        """The image that zooming, rotating and saving apply to: the one under the pointer."""
+        """The cell that zooming, saving and the video controls apply to: the one pointed at."""
         return min(self._active, len(self.cells) - 1)
 
     def cell_rect(self, index: int) -> QRectF:
@@ -212,6 +258,10 @@ class Canvas(QWidget):
     def zoomed(self) -> bool:
         return any(cell.zoom is not None for cell in self.cells)
 
+    @property
+    def _film_active(self) -> bool:
+        return self.cells[self.active].film is not None
+
     def _picture_rect(self, index: int) -> QRectF:
         size = self.cells[index].source * self.scale_of(index)
         center = self.cell_rect(index).center() + self.cells[index].pan
@@ -243,14 +293,14 @@ class Canvas(QWidget):
 
     def zoom_by(self, factor: float, anchor: QPointF | None = None) -> None:
         index = self.active
-        if self.cells[index].picture is None:
+        if not self.cells[index].filled:
             return
         self._zoom_to(self.scale_of(index) * factor, anchor)
 
     def toggle_actual_size(self, anchor: QPointF) -> None:
         index = self.active
         cell = self.cells[index]
-        if cell.picture is None:
+        if not cell.filled:
             return
         actual = 1.0 / self.devicePixelRatioF()
         if cell.zoom is not None:
@@ -289,6 +339,9 @@ class Canvas(QWidget):
             have = cell.picture.image.width() / cell.picture.width
             if have < 0.999 and shown > have * 1.02:
                 self.detail_needed.emit(index)
+        if cell.film:
+            area, scale = self.cell_rect(index).toAlignedRect(), self.scale_of(index)
+            cell.film.arrange(area, cell.source, scale, cell.pan, cell.rotation)
         spinning = any(cell.loading for cell in self.cells)
         if spinning != self._spin.isActive():
             self._spin.start() if spinning else self._spin.stop()
@@ -318,6 +371,8 @@ class Canvas(QWidget):
             inner = rect.adjusted(30, 0, -30, 0)
             flags = Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap
             painter.drawText(inner, int(flags), cell.message)
+        elif cell.still is not None:
+            painter.drawImage(rect, cell.still)
         elif cell.picture is not None:
             if self.blur_backdrop and cell.picture.ambient is not None:
                 self._paint_backdrop(painter, rect, cell.picture.ambient)
@@ -408,7 +463,12 @@ class Canvas(QWidget):
                 self.forward.emit()
 
     def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:
-        self.mousePressEvent(event)  # fast clicking arrives as double-clicks; each one counts
+        # Fast clicking arrives as double-clicks, and each one counts. On a video that means the
+        # second click undoes what the first did, so a double-click only does what it says.
+        self.mousePressEvent(event)
+        left = event.button() is Qt.MouseButton.LeftButton
+        if left and self._film_active and self.film_click != "navigate":
+            self.film_double_clicked.emit()
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
         position = event.position()
@@ -432,7 +492,14 @@ class Canvas(QWidget):
         self._update_cursor()
         if dragged or (event.position() - press).manhattanLength() > _CLICK_SLOP:
             return
-        if self.left_goes_back and press.x() < self.width() * _BACK_ZONE:
+        action = self.click
+        if self._film_active and self.film_click != "navigate":
+            action = self.film_click
+        if action == "pause":
+            self.film_clicked.emit()
+        elif action == "none":
+            return
+        elif self.left_goes_back and press.x() < self.width() * _BACK_ZONE:
             self.backward.emit()
         else:
             self.forward.emit()
@@ -443,22 +510,31 @@ class Canvas(QWidget):
     def wheelEvent(self, event: QWheelEvent) -> None:
         delta = event.angleDelta().y() or -event.angleDelta().x()
         zooming = bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier)
-        if zooming or self.wheel_zooms or self.cells[self.active].zoom is not None:
+        for_film = self._film_active and self.film_wheel_action != "same"
+        zooms = self.wheel == "zoom" or self.cells[self.active].zoom is not None
+        if zooming or (zooms and not for_film):
             self.zoom_by(ZOOM_STEP ** (delta / 120), event.position())
+            return
+        if self.wheel == "none" and not for_film:
             return
         # Smooth-scrolling mice and touchpads send many small steps; add them up to whole ones.
         if self._wheel_pause.isValid() and self._wheel_pause.elapsed() > 300:
-            self._wheel = 0
+            self._wheel_sum = 0
         self._wheel_pause.start()
-        self._wheel += delta
-        while abs(self._wheel) >= 120:
-            step = 120 if self._wheel > 0 else -120
-            self._wheel -= step
-            self.backward.emit() if step > 0 else self.forward.emit()
+        self._wheel_sum += delta
+        while abs(self._wheel_sum) >= 120:
+            step = 1 if self._wheel_sum > 0 else -1
+            self._wheel_sum -= step * 120
+            if for_film:
+                self.film_wheel.emit(step)
+            elif step > 0:
+                self.backward.emit()
+            else:
+                self.forward.emit()
 
     def resizeEvent(self, event: QResizeEvent) -> None:
         self._fade.stop()
         self._end_fade()
         for index in range(len(self.cells)):
-            self._clamp_pan(index)
+            self._after_view_change(index)
         self.viewport_changed.emit()

@@ -47,7 +47,7 @@ def test_secret_is_not_shown_by_repr():
 
 def test_full_walk_through_the_api(client):
     library = client.library()
-    assert {scope.name: scope.count for scope in library.scopes} == {
+    assert {scope.name: scope.images.count for scope in library.folders_in()} == {
         "Landscapes": 250,
         "Käse & co": 30,
     }
