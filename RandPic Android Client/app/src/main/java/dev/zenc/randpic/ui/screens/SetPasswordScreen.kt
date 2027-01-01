@@ -1,4 +1,4 @@
-package dev.zenc.randpicv3_2_immich.ui.screens
+package dev.zenc.randpic.ui.screens
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*

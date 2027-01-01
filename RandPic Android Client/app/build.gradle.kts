@@ -1,17 +1,16 @@
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
 }
 
 android {
-    namespace = "dev.zenc.randpicv3_2_immich"
-    compileSdk = 35
+    namespace = "dev.zenc.randpic"
+    compileSdk = 37
 
     defaultConfig {
-        applicationId = "dev.zenc.randpicv3_2_immich"
+        applicationId = "dev.zenc.randpic"
         minSdk = 30
-        targetSdk = 35
+        targetSdk = 37
         versionCode = 1
         versionName = "1.0"
 
@@ -31,9 +30,6 @@ android {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
-    kotlinOptions {
-        jvmTarget = "11"
-    }
     buildFeatures {
         compose = true
     }
@@ -48,23 +44,24 @@ dependencies {
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
+
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(libs.androidx.junit)
+
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
-    implementation("com.google.android.material:material:1.12.0")
-    implementation("androidx.security:security-crypto:1.1.0-alpha06")
-    implementation("androidx.compose.material:material-icons-core")
-    implementation("com.hierynomus:smbj:0.15.0")
 
-    // Networking (Retrofit + Gson)
-    implementation("com.squareup.retrofit2:retrofit:2.9.0")
-    implementation("com.squareup.retrofit2:converter-gson:2.9.0")
-    implementation("com.squareup.okhttp3:logging-interceptor:4.11.0")
+    implementation(libs.google.material)
+    implementation(libs.androidx.security.crypto)
+    implementation(libs.androidx.compose.material.icons.core)
+    implementation(libs.smbj)
 
-    // Image Loading & Caching (Coil)
-    implementation("io.coil-kt:coil-compose:2.6.0")
+    implementation(libs.retrofit)
+    implementation(libs.retrofit.converter.gson)
+    implementation(libs.okhttp.logging.interceptor)
+
+    implementation(libs.coil.compose)
 }

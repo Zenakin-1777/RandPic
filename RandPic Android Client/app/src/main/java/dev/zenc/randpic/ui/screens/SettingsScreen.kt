@@ -1,4 +1,4 @@
-package dev.zenc.randpicv3_2_immich.ui.screens
+package dev.zenc.randpic.ui.screens
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -10,8 +10,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.zenc.randpicv3_2_immich.network.ImmichApi
-import dev.zenc.randpicv3_2_immich.network.SmbHelper
+import dev.zenc.randpic.network.ImmichApi
+import dev.zenc.randpic.network.SmbHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -94,34 +94,38 @@ fun SettingsScreen(
         )
         Spacer(modifier = Modifier.height(12.dp))
 
-        Button(
-            onClick = {
-                isTestingImmich = true
-                scope.launch(Dispatchers.IO) {
-                    try {
-                        val cleanUrl = url.trim().removeSuffix("/")
-                        val retrofit = Retrofit.Builder()
-                            .baseUrl("$cleanUrl/")
-                            .addConverterFactory(GsonConverterFactory.create())
-                            .build()
-                        val api = retrofit.create(ImmichApi::class.java)
-                        val albums = api.getAlbums(apiKey.trim())
-                        withContext(Dispatchers.Main) {
-                            isTestingImmich = false
-                            dialogTitle = "Immich Connected"
-                            dialogMessage = "Successfully connected to Immich! Found ${albums.size} albums."
-                        }
-                    } catch (e: Exception) {
-                        withContext(Dispatchers.Main) {
-                            isTestingImmich = false
-                            dialogTitle = "Immich Connection Failed"
-                            dialogMessage = "Could not connect: ${e.localizedMessage ?: "Unknown error"}"
-                        }
+    Button(
+        onClick = {
+            isTestingImmich = true
+            scope.launch(Dispatchers.IO) {
+                try {
+                    val cleanUrl = url.trim().removeSuffix("/")
+                    val retrofit = Retrofit.Builder()
+                        .baseUrl("$cleanUrl/")
+                        .addConverterFactory(GsonConverterFactory.create())
+                        .build()
+                    val api = retrofit.create(ImmichApi::class.java)
+
+                    // Probe user validation first
+                    api.getMyUser(apiKey.trim())
+                    val albums = api.getAlbums(apiKey.trim())
+
+                    withContext(Dispatchers.Main) {
+                        isTestingImmich = false
+                        dialogTitle = "Immich Connected"
+                        dialogMessage = "Successfully connected to Immich! Found ${albums.size} albums."
+                    }
+                } catch (e: Exception) {
+                    withContext(Dispatchers.Main) {
+                        isTestingImmich = false
+                        dialogTitle = "Immich Connection Failed"
+                        dialogMessage = "Could not connect: ${e.localizedMessage ?: "Unknown error"}"
                     }
                 }
-            },
-            enabled = url.isNotBlank() && apiKey.isNotBlank() && !isTestingImmich,
-            modifier = Modifier.fillMaxWidth()
+            }
+        },
+        enabled = url.isNotBlank() && apiKey.isNotBlank() && !isTestingImmich,
+        modifier = Modifier.fillMaxWidth()
         ) {
             if (isTestingImmich) {
                 CircularProgressIndicator(modifier = Modifier.size(20.dp), color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 2.dp)

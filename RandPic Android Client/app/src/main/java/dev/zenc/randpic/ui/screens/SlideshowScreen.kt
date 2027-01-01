@@ -1,4 +1,4 @@
-package dev.zenc.randpicv3_2_immich.ui.screens
+package dev.zenc.randpic.ui.screens
 
 import android.net.Uri
 import android.util.Log
@@ -17,11 +17,11 @@ import androidx.compose.ui.unit.sp
 import androidx.documentfile.provider.DocumentFile
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
-import dev.zenc.randpicv3_2_immich.data.Playlist
-import dev.zenc.randpicv3_2_immich.data.SecureStorage
-import dev.zenc.randpicv3_2_immich.data.SourceType
-import dev.zenc.randpicv3_2_immich.network.ImmichApi
-import dev.zenc.randpicv3_2_immich.network.SmbHelper
+import dev.zenc.randpic.data.Playlist
+import dev.zenc.randpic.data.SecureStorage
+import dev.zenc.randpic.data.SourceType
+import dev.zenc.randpic.network.ImmichApi
+import dev.zenc.randpic.network.SmbHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -68,7 +68,7 @@ fun LoadingSlideshowScreen(
                             try {
                                 val response = api.searchAssetsByAlbum(
                                     apiKey = apiKey,
-                                    request = dev.zenc.randpicv3_2_immich.data.AssetSearchRequest(
+                                    request = dev.zenc.randpic.data.AssetSearchRequest(
                                         albumIds = listOf(source.sourceId),
                                         size = 1000,
                                         page = page

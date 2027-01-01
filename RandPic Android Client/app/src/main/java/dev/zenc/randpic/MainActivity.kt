@@ -1,4 +1,4 @@
-package dev.zenc.randpicv3_2_immich
+package dev.zenc.randpic
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -12,10 +12,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import dev.zenc.randpicv3_2_immich.data.Playlist
-import dev.zenc.randpicv3_2_immich.data.SecureStorage
-import dev.zenc.randpicv3_2_immich.ui.screens.*
-import dev.zenc.randpicv3_2_immich.ui.theme.RandPicTheme
+import dev.zenc.randpic.data.*
+import dev.zenc.randpic.ui.screens.*
+import dev.zenc.randpic.ui.theme.RandPicTheme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {

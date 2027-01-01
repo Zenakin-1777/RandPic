@@ -1,4 +1,4 @@
-package dev.zenc.randpicv3_2_immich
+package dev.zenc.randpic
 
 import org.junit.Test
 

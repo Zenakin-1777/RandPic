@@ -22,6 +22,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "RandPicV3-2_Immich"
+rootProject.name = "RandPic-v4.2"
 include(":app")
  

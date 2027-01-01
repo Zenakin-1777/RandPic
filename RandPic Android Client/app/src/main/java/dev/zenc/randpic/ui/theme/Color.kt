@@ -1,4 +1,4 @@
-package dev.zenc.randpicv3_2_immich.ui.theme
+package dev.zenc.randpic.ui.theme
 
 import androidx.compose.ui.graphics.Color
 

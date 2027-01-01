@@ -1,4 +1,4 @@
-package dev.zenc.randpicv3_2_immich.network
+package dev.zenc.randpic.network
 
 import android.util.Log
 import com.hierynomus.msdtyp.AccessMask

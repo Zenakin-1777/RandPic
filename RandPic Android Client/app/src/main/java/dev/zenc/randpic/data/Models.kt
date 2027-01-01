@@ -1,4 +1,4 @@
-package dev.zenc.randpicv3_2_immich.data
+package dev.zenc.randpic.data
 
 data class Album(
     val id: String,

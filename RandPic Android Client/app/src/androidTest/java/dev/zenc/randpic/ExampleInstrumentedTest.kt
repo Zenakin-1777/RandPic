@@ -1,4 +1,4 @@
-package dev.zenc.randpicv3_2_immich
+package dev.zenc.randpic
 
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -19,6 +19,6 @@ class ExampleInstrumentedTest {
     fun useAppContext() {
         // Context of the app under test.
         val appContext = InstrumentationRegistry.getInstrumentation().targetContext
-        assertEquals("dev.zenc.randpicv3_2_immich", appContext.packageName)
+        assertEquals("dev.zenc.randpic", appContext.packageName)
     }
 }

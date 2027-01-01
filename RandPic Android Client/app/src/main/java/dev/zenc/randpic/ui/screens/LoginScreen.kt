@@ -1,4 +1,4 @@
-package dev.zenc.randpicv3_2_immich.ui.screens
+package dev.zenc.randpic.ui.screens
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -8,7 +8,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.zenc.randpicv3_2_immich.data.SecureStorage
+import dev.zenc.randpic.data.SecureStorage
 
 @Composable
 fun LoginScreen(onUnlock: () -> Unit, onReset: () -> Unit) {

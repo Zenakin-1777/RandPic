@@ -1,4 +1,4 @@
-package dev.zenc.randpicv3_2_immich.ui.screens
+package dev.zenc.randpic.ui.screens
 
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -16,8 +16,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.documentfile.provider.DocumentFile
-import dev.zenc.randpicv3_2_immich.data.*
-import dev.zenc.randpicv3_2_immich.network.ImmichApi
+import dev.zenc.randpic.data.*
+import dev.zenc.randpic.network.ImmichApi
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import kotlin.math.roundToInt
@@ -27,7 +27,7 @@ fun PlaylistCreationScreen(
     baseUrl: String,
     apiKey: String,
     networkRoot: String,
-    initialPlaylist: Playlist? = null, // Optional parameter to support editing
+    initialPlaylist: Playlist? = null,
     onSavePlaylist: (Playlist) -> Unit,
     onCancel: () -> Unit
 ) {
@@ -83,7 +83,6 @@ fun PlaylistCreationScreen(
             if (!localFolders.contains(pathString)) {
                 localFolders.add(pathString)
             }
-            // Auto-select the newly added local folder immediately
             selectedSources[pathString] = PlaylistSourceItem(
                 sourceId = pathString,
                 sourceType = SourceType.LOCAL,
@@ -355,7 +354,7 @@ fun PlaylistCreationScreen(
             onClick = {
                 if (playlistName.isNotBlank() && selectedSources.isNotEmpty()) {
                     val updatedPlaylist = Playlist(
-                        id = initialPlaylist?.id ?: System.currentTimeMillis().toString(), // Keep ID if editing, generate new if creating
+                        id = initialPlaylist?.id ?: System.currentTimeMillis().toString(),
                         name = playlistName.trim(),
                         sourceItems = selectedSources.values.toList()
                     )
@@ -395,7 +394,6 @@ fun PlaylistCreationScreen(
                         smbSubInput = ""
                         showAddSmbDialog = false
 
-                        // Auto-select the newly added SMB subfolder immediately
                         val cleanRoot = networkRoot.removeSuffix("/")
                         val cleanSub = cleaned.removePrefix("/")
                         val fullSmbPath = "$cleanRoot/$cleanSub"

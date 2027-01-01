@@ -1,4 +1,4 @@
-package dev.zenc.randpicv3_2_immich.data
+package dev.zenc.randpic.data
 
 import android.content.Context
 import androidx.security.crypto.EncryptedSharedPreferences
