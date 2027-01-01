@@ -1,0 +1,44 @@
+.TH RANDPIC 1 "December 2026" "RandPic 1.0.0" "User Commands"
+.SH NAME
+randpic \- show images from an imgserve server in random order
+.SH SYNOPSIS
+.B randpic
+[\fB\-\-play\fR \fINAME\fR | \fB\-\-last\fR] [\fB\-\-reshuffle\fR]
+[\fB\-\-fullscreen\fR | \fB\-\-windowed\fR] [\fB\-\-monitor\fR \fINAME\fR]
+[\fB\-\-autoplay\fR \fISECONDS\fR]
+.SH DESCRIPTION
+Shows one to three full\-size images at a time from a private imgserve library. If RandPic is
+already running, the options apply to the running window. Playback starts once the app is unlocked.
+.SH OPTIONS
+.TP
+.BR \-\-play " " \fINAME\fR
+Play the playlist called \fINAME\fR, resuming where it was left.
+.TP
+.B \-\-last
+Continue the playlist that was played last.
+.TP
+.B \-\-reshuffle
+Start over in a new order instead of resuming.
+.TP
+.BR \-\-fullscreen ", " \-\-windowed
+Override the setting for starting in fullscreen.
+.TP
+.BR \-\-monitor " " \fINAME\fR
+Use this monitor for fullscreen.
+.TP
+.BR \-\-autoplay " " \fISECONDS\fR
+Change the image every \fISECONDS\fR (1 to 600).
+.TP
+.B \-\-list\-monitors
+Print the names \fB\-\-monitor\fR accepts.
+.TP
+.B \-\-verbose
+Log details to the terminal.
+.SH FILES
+.TP
+.I ~/.config/randpic/config.json
+Settings, playlists and the salted hash of the app password. The shared secret is in the desktop
+keyring.
+.TP
+.I ~/.cache/randpic/
+Downloaded images.

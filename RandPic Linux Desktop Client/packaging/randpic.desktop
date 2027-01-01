@@ -1,0 +1,21 @@
+[Desktop Entry]
+Type=Application
+Name=RandPic
+GenericName=Random Image Viewer
+Comment=Show images from your imgserve server in random order
+Exec=randpic
+Icon=randpic
+Terminal=false
+Categories=Graphics;Viewer;Qt;
+Keywords=images;photos;slideshow;random;shuffle;imgserve;
+StartupNotify=true
+StartupWMClass=randpic
+Actions=last;reshuffle;
+
+[Desktop Action last]
+Name=Resume the last playlist
+Exec=randpic --last
+
+[Desktop Action reshuffle]
+Name=Reshuffle the last playlist
+Exec=randpic --last --reshuffle
